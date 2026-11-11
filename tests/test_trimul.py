@@ -41,14 +41,12 @@ from testutil.trimul import (
 )
 from triton_utils import require_reduced_precision_dot
 from utils import (
+    DIRECTIONS_PARAM,
     DTYPE_PRECISION_PARAM,
     require_device_memory,
     requires_gpu,
     xfail_if_emulated_gfx90a_fp16,
 )
-
-DIRECTIONS_PARAM = ["outgoing", "incoming"]
-
 
 IMPLEMENTATION_PARAM = pytest.mark.parametrize(
     "impl", [trimul_torch, trimul_triton], ids=["torch", "triton"]
@@ -72,7 +70,7 @@ def make_masked_weights(c_z, c_hidden, *, biased):
 @requires_gpu
 @IMPLEMENTATION_PARAM
 @pytest.mark.parametrize("biased", [False, True], ids=["bias_free", "biased"])
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_fully_masked_input(impl, biased, direction):
     """An all-zero mask zeroes the combine and a zeroed ``g_out_weight`` fixes
     the gate, so every output position holds the same vector."""
@@ -97,7 +95,7 @@ def test_fully_masked_input(impl, biased, direction):
 @pytest.mark.parametrize(
     "which", ["p_in_bias", "g_in_bias", "p_out_bias", "g_out_bias"]
 )
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_each_projection_bias_contributes(impl, which, direction):
     """Zeroing any one bias changes the output, so none is silently dropped."""
     N, C = 16, 32
@@ -171,7 +169,7 @@ def test_unknown_direction_is_rejected(impl):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_mask_none(impl, direction):
     """``mask=None`` matches an explicit all-keep mask."""
     N, C = 12, 32
@@ -192,7 +190,7 @@ def test_mask_none(impl, direction):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_broadcast_mask(impl, direction):
     """A mask with fewer leading dims than the input matches the expanded one."""
     N, C, batch = 12, 32, 2
@@ -236,7 +234,7 @@ def test_tf32_changes_the_result():
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @DTYPE_PRECISION_PARAM
 def test_forward_accuracy(impl, direction, dtype, precision):
     """``impl`` at ``dtype`` and ``precision`` against the reference in fp64."""
@@ -260,7 +258,7 @@ def test_forward_accuracy(impl, direction, dtype, precision):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @DTYPE_PRECISION_PARAM
 def test_gradient_accuracy(request, direction, dtype, precision):
     """The torch implementation's output and gradients at ``dtype`` and
@@ -283,7 +281,7 @@ def test_gradient_accuracy(request, direction, dtype, precision):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize(
     "shape", [(2, 48, 48, 128), (2, 3, 40, 40, 128)], ids=["batched", "5D"]
 )
@@ -306,7 +304,7 @@ def test_batched(impl, direction, shape):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize("true_length", [32, 48], ids=["L32", "L48"])
 def test_block_padded(impl, direction, true_length):
     """Real inputs are padded to a block: the first L residues are live and the
@@ -337,7 +335,7 @@ def test_block_padded(impl, direction, true_length):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize("channels", [96, 128, 256], ids=["c96", "c128", "c256"])
 def test_channel_widths(impl, direction, channels):
     """Non-standard channel widths."""
@@ -358,7 +356,7 @@ def test_channel_widths(impl, direction, channels):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_hidden_differs_from_channels(impl, direction):
     """``c_hidden`` narrower than ``c_z``, so the projections are not square."""
     N, C_z, C_hidden = 24, 64, 32
@@ -378,7 +376,7 @@ def test_hidden_differs_from_channels(impl, direction):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize("gamma", ["zero", "tiny", "learned"])
 def test_layernorm_affine(impl, direction, gamma):
     """Nontrivial LayerNorm affine, including zero/near-zero gamma."""
@@ -421,7 +419,7 @@ def test_layernorm_affine(impl, direction, gamma):
 @pytest.mark.large
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_large(impl, direction):
     """N=1024, where the reductions are far deeper than the small shapes. bf16
     only to keep memory down."""
@@ -443,7 +441,7 @@ def test_large(impl, direction):
 @pytest.mark.large
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_large_n_no_int32_overflow(impl, direction):
     """At N=4096, C=128 the flattened element count reaches 2**31, where a
     32-bit offset would wrap and give a finite but wrong result. Kept in bf16
@@ -474,7 +472,7 @@ def test_large_n_no_int32_overflow(impl, direction):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_bf16_parameters_under_fp32_autocast(impl, direction):
     """fp32 inputs with bf16 parameters under fp32 autocast, as OpenFold3 runs
     the confidence head of a bf16 model. The parameters apply in fp32, so the
@@ -493,7 +491,7 @@ def test_bf16_parameters_under_fp32_autocast(impl, direction):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_autocast(impl, direction):
     """fp32 inputs under bf16 autocast, which runs some operations in bf16."""
     N, C = 12, 32
