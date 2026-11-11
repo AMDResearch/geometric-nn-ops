@@ -78,6 +78,8 @@ def xfail_if_emulated_xf32_is_fp32(request: pytest.FixtureRequest) -> None:
         )
 
 
+DIRECTIONS_PARAM = pytest.mark.parametrize("direction", ["outgoing", "incoming"])
+
 DTYPES_PARAM = pytest.mark.parametrize(
     "dtype",
     [torch.float32, torch.bfloat16, torch.float16],
