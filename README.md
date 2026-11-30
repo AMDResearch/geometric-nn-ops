@@ -55,10 +55,10 @@ when gradients are needed or no GPU/Triton is available.
 
 For fp32 inputs, these ops read `torch.backends.cuda.matmul.fp32_precision`. In
 the Triton kernels, `"tf32"` resolves in the same way as
-`torch.set_float32_matmul_precision("high")` to whatever reduced-precision fp32
-matmul the target has with at least TF32 precision — TF32 tensor cores on NVIDIA
-Ampere and above, XF32 MFMA on AMD CDNA3, bf16 emulation elsewhere — and to full
-fp32 where there is none.
+`torch.set_float32_matmul_precision("high")` to a reduced-precision fp32 matmul
+available and generally faster on the target hardware — e.g. TF32 tensor cores
+on NVIDIA Ampere and above, XF32 MFMA on AMD CDNA3, or emulation with bf16 — and
+to full fp32 elsewhere.
 
 ## Packages
 
