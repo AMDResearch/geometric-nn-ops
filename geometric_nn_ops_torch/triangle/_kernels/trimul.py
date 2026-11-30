@@ -8,7 +8,7 @@ import os
 
 import torch
 
-from geometric_nn_ops_torch.triangle._reference.trimul import is_outgoing
+from geometric_nn_ops_torch.triangle._direction import is_outgoing
 
 try:
     import triton
@@ -159,7 +159,7 @@ def _require_inference(x):
     if os.environ.get("TRITON_INTERPRET") == "1" and x.device.type == "cpu":
         return
     if x.device.type != "cuda":
-        raise ValueError("Optimized inference requires a gfx950 GPU")
+        raise ValueError("Optimized inference requires a GPU tensor")
     properties = torch.cuda.get_device_properties(x.device)
     if getattr(properties, "gcnArchName", "").split(":")[0] != "gfx950":
         raise ValueError("Optimized inference is currently supported only on gfx950")
