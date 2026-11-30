@@ -3,9 +3,6 @@
 
 """Tests for choosing the Triton ``tl.dot`` precision from torch's setting."""
 
-from types import SimpleNamespace
-from unittest import mock
-
 import pytest
 
 triton = pytest.importorskip("triton")
@@ -19,7 +16,8 @@ import triton.language as tl
 from geometric_nn_ops_torch.triangle._kernels import dot_precision
 from geometric_nn_ops_torch.triangle._kernels.dot_precision import tl_dot
 from testutil.precision import fast_reduced_precision_dot, torch_matmul_precision
-from utils import require_reduced_precision_dot, requires_gpu
+from triton_utils import require_reduced_precision_dot
+from utils import requires_gpu
 
 # Allowed-precision sets as the Triton backends report them, so resolution can
 # be tested without the hardware.
@@ -62,48 +60,6 @@ def test_resolve_fails_when_no_mode_is_available():
     """A backend offering nothing usable is an error, not a silent pick."""
     with pytest.raises(RuntimeError, match="supports none of"):
         dot_precision.resolve("tf32", ("bf16x6",))
-
-
-# Reading the precision from torch.
-
-
-@pytest.mark.parametrize("precision", ["ieee", "tf32"])
-def test_follows_the_torch_setting(precision):
-    with torch_matmul_precision(precision):
-        assert dot_precision.torch_fp32_precision() == precision
-
-
-def test_reads_ieee_when_torch_has_no_setting():
-    """torch reports "none" until something is set, which is full precision."""
-    unset = SimpleNamespace(
-        backends=SimpleNamespace(
-            cuda=SimpleNamespace(matmul=SimpleNamespace(fp32_precision="none"))
-        )
-    )
-    with mock.patch.object(dot_precision, "torch", unset):
-        assert dot_precision.torch_fp32_precision() == "ieee"
-
-
-@pytest.mark.parametrize(("allow_tf32", "expected"), [(True, "tf32"), (False, "ieee")])
-def test_reads_allow_tf32_on_torch_without_fp32_precision(allow_tf32, expected):
-    """torch before 2.9 has only ``matmul.allow_tf32``. Stubbing the module is
-    the only way to reach that branch on a newer torch."""
-    legacy = SimpleNamespace(
-        backends=SimpleNamespace(
-            cuda=SimpleNamespace(matmul=SimpleNamespace(allow_tf32=allow_tf32))
-        )
-    )
-    with mock.patch.object(dot_precision, "torch", legacy):
-        assert dot_precision.torch_fp32_precision() == expected
-
-
-def test_reading_the_torch_setting_leaves_the_legacy_getters_working():
-    """Reading must not break a caller still using the legacy getters. Only
-    writing trips torch's mixed-API check."""
-    with torch_matmul_precision("ieee"):
-        assert dot_precision.torch_fp32_precision() == "ieee"
-        assert torch.get_float32_matmul_precision() == "highest"
-        assert torch.backends.cuda.matmul.allow_tf32 is False
 
 
 # Combining the setting with the device.

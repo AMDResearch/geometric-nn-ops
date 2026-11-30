@@ -35,11 +35,11 @@ from testutil.triangle_attention import (
     make_inputs,
     make_key_mask,
 )
+from triton_utils import require_reduced_precision_dot
 from utils import (
     DTYPE_PRECISION_PARAM,
     DTYPES_PARAM,
     gpu_arch,
-    require_reduced_precision_dot,
     requires_gpu,
 )
 

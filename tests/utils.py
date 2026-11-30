@@ -7,34 +7,14 @@ The metrics, tolerances and the oracle assertion live in ``testutil.metrics``,
 which benchmarks can import too. Only things that depend on pytest belong here.
 """
 
-import contextlib
 import math
 
 import pytest
 import torch
 
-from geometric_nn_ops_torch.triangle._kernels import dot_precision
-from testutil.precision import fast_reduced_precision_dot
-
 requires_gpu = pytest.mark.skipif(
     not torch.cuda.is_available(), reason="needs GPU + Triton"
 )
-
-
-@contextlib.contextmanager
-def require_reduced_precision_dot():
-    """Skip if no reduced-precision fp32 dot is available.
-
-    If one is, assume it is fast. This is so that we can test reduced-precision
-    numerics even on systems where it's not necessarily fast.
-    """
-    mode = dot_precision.resolve(
-        dot_precision.TF32, dot_precision._allowed_dot_precisions()
-    )
-    if mode == dot_precision.IEEE:
-        pytest.skip("no reduced-precision fp32 dot on this target")
-    with fast_reduced_precision_dot(True):
-        yield
 
 
 def require_device_memory(gib: float) -> None:

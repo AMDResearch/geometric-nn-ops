@@ -13,14 +13,14 @@ import pytest
 from cuequivariance_ops_torch import TriMulPrecision
 from cuequivariance_ops_torch.triangle_multiplicative_update import _check_precision
 
-from geometric_nn_ops_torch.triangle._kernels import dot_precision
+from geometric_nn_ops_torch import _torch_precision
 
 
 def mock_torch_matmul_precision(precision: str):
     """Make the effective torch setting ``precision``. Reading the real setting
     is tested in the main package; these only check the shim's logic."""
     return mock.patch.object(
-        dot_precision, "torch_fp32_precision", return_value=precision
+        _torch_precision, "torch_fp32_precision", return_value=precision
     )
 
 

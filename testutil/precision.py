@@ -8,14 +8,14 @@ from unittest import mock
 
 import torch
 
-from geometric_nn_ops_torch.triangle._kernels import dot_precision
+from geometric_nn_ops_torch import _torch_precision
 
 
 def fast_reduced_precision_dot(available: bool):
     """Pretend the device does or doesn't have a fast reduced-precision dot, so
     tests of how the setting is read and plumbed don't depend on the hardware."""
     return mock.patch.object(
-        dot_precision, "has_fast_reduced_precision_fp32_dot", return_value=available
+        _torch_precision, "has_fast_reduced_precision_fp32_dot", return_value=available
     )
 
 
@@ -24,7 +24,7 @@ def torch_matmul_precision(precision: str):
     """Set torch's fp32 matmul precision for the duration.
 
     Falls back to ``allow_tf32`` on torch versions predating
-    ``matmul.fp32_precision``, matching ``dot_precision.torch_fp32_precision``.
+    ``matmul.fp32_precision``, matching ``_torch_precision.torch_fp32_precision``.
 
     Swaps a process global, torch having no scoped API, so this is not thread
     safe (hence test only). Both the forward and the backward must be called

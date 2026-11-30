@@ -36,10 +36,10 @@ from testutil.trimul import (
     make_projection_biases,
     make_weights,
 )
+from triton_utils import require_reduced_precision_dot
 from utils import (
     DTYPE_PRECISION_PARAM,
     require_device_memory,
-    require_reduced_precision_dot,
     requires_gpu,
 )
 

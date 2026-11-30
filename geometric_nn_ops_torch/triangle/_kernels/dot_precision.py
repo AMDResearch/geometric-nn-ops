@@ -14,12 +14,11 @@ precision setting. So the kernels call ``tl_dot`` instead and pass the mode from
 ``current_dot_precision``. Ruff bans ``tl.dot`` everywhere else (TID251).
 """
 
-import torch
 import triton
 import triton.language as tl
 
-IEEE = "ieee"
-TF32 = "tf32"
+from geometric_nn_ops_torch import _torch_precision
+from geometric_nn_ops_torch._torch_precision import IEEE, TF32
 
 # Triton dot modes for each setting, fastest first. Every chain ends at "ieee",
 # which all backends support, so resolution should always succeed.
@@ -29,37 +28,6 @@ _MODES = {
 }
 
 _ALLOWED_BY_TARGET: dict[object, tuple[str, ...]] = {}
-
-
-def has_fast_reduced_precision_fp32_dot() -> bool:
-    """Whether the current device has a reduced-precision fp32 dot that is faster
-    than full fp32.
-
-    Since bf16x3 is a software emulation, Triton reports it available on many
-    targets where it's not actually faster than ieee. This mirrors
-    ``torch.cuda.is_tf32_supported``. We implement it ourselves because that
-    function's behavior varies across torch versions: it does not exist before
-    2.7, and in 2.7 it returns False for all ROCm devices. If we drop support
-    for torch<2.7, we could consider using Torch's function directly.
-    """
-    if torch.version.hip:
-        arch = torch.cuda.get_device_properties(torch.cuda.current_device())
-        return arch.gcnArchName.startswith(("gfx94", "gfx95"))
-    return torch.cuda.get_device_capability() >= (8, 0)
-
-
-def torch_fp32_precision() -> str:
-    """torch's current fp32 matmul precision setting, as ``IEEE`` or ``TF32``.
-
-    Uses ``matmul.fp32_precision`` where available. The older
-    ``get_float32_matmul_precision()`` or ``matmul.allow_tf32`` raise if a
-    process has mixed torch's precision APIs whereas this works no matter how
-    the precision was set.
-    """
-    matmul = torch.backends.cuda.matmul
-    if hasattr(matmul, "fp32_precision"):
-        return TF32 if matmul.fp32_precision == TF32 else IEEE
-    return TF32 if matmul.allow_tf32 else IEEE
 
 
 def resolve(precision: str, allowed: tuple[str, ...]) -> str:
@@ -91,15 +59,15 @@ def current_dot_precision(*, fp32_operands: bool) -> str:
     """``input_precision`` to pass to ``tl_dot`` under torch's current setting.
 
     Like torch, uses reduced precision only on devices where it is faster; see
-    ``has_fast_reduced_precision_fp32_dot``.
+    ``_torch_precision.has_fast_reduced_precision_fp32_dot``.
 
     Triton ignores the mode unless the operands are fp32, so
     ``fp32_operands=False`` pins to ieee to avoid compiling a second,
     identical kernel.
     """
-    if not fp32_operands or not has_fast_reduced_precision_fp32_dot():
+    if not fp32_operands or not _torch_precision.has_fast_reduced_precision_fp32_dot():
         return IEEE
-    return resolve(torch_fp32_precision(), _allowed_dot_precisions())
+    return resolve(_torch_precision.torch_fp32_precision(), _allowed_dot_precisions())
 
 
 @triton.jit
