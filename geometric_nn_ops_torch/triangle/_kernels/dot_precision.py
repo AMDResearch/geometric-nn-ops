@@ -116,4 +116,7 @@ def tl_dot(a, b, input_precision: tl.constexpr, acc=None):
     the order of ``input_precision`` and ``acc``. Both should be passed as
     keyword arguments.
     """
-    return tl.dot(a, b, acc=acc, input_precision=input_precision)  # noqa: TID251
+    # Triton 3.3 fails to compile an explicit ``acc=None``.
+    if acc is None:
+        return tl.dot(a, b, input_precision=input_precision)  # noqa: TID251
+    return tl.dot(a, b, acc, input_precision=input_precision)  # noqa: TID251
