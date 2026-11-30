@@ -72,19 +72,13 @@ def triangle_attention(
         k = k.reshape(-1, *k.shape[-4:])
         v = v.reshape(-1, *v.shape[-4:])
 
-    Batch, N_seq, N_res, Head, Dim = q.shape
-
-    # bias -> [B, 1, H, N_res, N_res], mask -> [B, N_seq, 1, 1, N_res].
     if bias is not None:
         if bias.dim() == 4:
             bias = bias.unsqueeze(-4)  # [B, H, N, N] -> [B, 1, H, N, N]
         elif bias.dim() > 5:
             bias = bias.reshape(-1, *bias.shape[-4:])
-        bias = bias.broadcast_to(Batch, 1, Head, N_res, N_res).contiguous()
-    if mask is not None:
-        if mask.dim() > 5:
-            mask = mask.reshape(-1, *mask.shape[-4:])
-        mask = mask.broadcast_to(Batch, N_seq, 1, 1, N_res).contiguous()
+    if mask is not None and mask.dim() > 5:
+        mask = mask.reshape(-1, *mask.shape[-4:])
 
     # Kernel runs bf16/fp16/fp32 natively (fp32 accumulators); only cast
     # unsupported dtypes (e.g. fp64) down to fp32.
