@@ -1171,20 +1171,26 @@ if _TRITON_AVAILABLE:
 
             if softmax_scale is None:
                 softmax_scale = DIM**-0.5
-            BLOCK_DIM = max(triton.next_power_of_2(DIM), 32)
 
             O = torch.empty_like(Q)
 
-            hip = is_hip()
+            target = triton.runtime.driver.active.get_current_target()
+            hip = target.backend == "hip"
+            tuned_fp32 = (
+                hip
+                and Q.dtype == torch.float32
+                and target.arch == "gfx950"
+                and matmul_precision == "ieee"
+            )
+            BLOCK_DIM = max(triton.next_power_of_2(DIM), 16 if tuned_fp32 else 32)
             if not hip:
                 warnings.warn(
                     "Triton triangle attention configurations have not been "
                     "tuned for performance on this non-HIP backend.",
                     stacklevel=2,
                 )
-            # Forward tiles Q=64, KV=16: validated fastest on real (low_mem chunked)
             block_size_q = 64
-            _oss_bkv = 16
+            _oss_bkv = 32 if tuned_fp32 else 16
 
             grid = lambda args: (  # noqa: E731
                 triton.cdiv(SEQ_LEN, args["BLOCK_SIZE_Q"]),
