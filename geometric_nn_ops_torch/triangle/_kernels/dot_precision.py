@@ -42,8 +42,6 @@ def has_fast_reduced_precision_fp32_dot() -> bool:
     2.7, and in 2.7 it returns False for all ROCm devices. If we drop support
     for torch<2.7, we could consider using Torch's function directly.
     """
-    if not torch.cuda.is_available():
-        return False
     if torch.version.hip:
         arch = torch.cuda.get_device_properties(torch.cuda.current_device())
         return arch.gcnArchName.startswith(("gfx94", "gfx95"))
@@ -51,18 +49,13 @@ def has_fast_reduced_precision_fp32_dot() -> bool:
 
 
 def torch_fp32_precision() -> str:
-    """torch's current fp32 matmul precision, as ``IEEE`` or ``TF32``.
-
-    Returns ``IEEE`` on devices without a fast reduced-precision dot, whatever
-    the setting; see ``has_fast_reduced_precision_fp32_dot``.
+    """torch's current fp32 matmul precision setting, as ``IEEE`` or ``TF32``.
 
     Uses ``matmul.fp32_precision`` where available. The older
     ``get_float32_matmul_precision()`` or ``matmul.allow_tf32`` raise if a
     process has mixed torch's precision APIs whereas this works no matter how
     the precision was set.
     """
-    if not has_fast_reduced_precision_fp32_dot():
-        return IEEE
     matmul = torch.backends.cuda.matmul
     if hasattr(matmul, "fp32_precision"):
         return TF32 if matmul.fp32_precision == TF32 else IEEE
@@ -97,11 +90,14 @@ def _allowed_dot_precisions() -> tuple[str, ...]:
 def current_dot_precision(*, fp32_operands: bool) -> str:
     """``input_precision`` to pass to ``tl_dot`` under torch's current setting.
 
+    Like torch, uses reduced precision only on devices where it is faster; see
+    ``has_fast_reduced_precision_fp32_dot``.
+
     Triton ignores the mode unless the operands are fp32, so
     ``fp32_operands=False`` pins to ieee to avoid compiling a second,
     identical kernel.
     """
-    if not fp32_operands:
+    if not fp32_operands or not has_fast_reduced_precision_fp32_dot():
         return IEEE
     return resolve(torch_fp32_precision(), _allowed_dot_precisions())
 

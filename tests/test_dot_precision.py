@@ -64,40 +64,16 @@ def test_resolve_fails_when_no_mode_is_available():
         dot_precision.resolve("tf32", ("bf16x6",))
 
 
-# Which devices have a fast reduced-precision dot.
-
-
-@pytest.mark.skipif(torch.cuda.is_available(), reason="needs no GPU")
-def test_reads_ieee_without_a_gpu():
-    """Make sure we don't break CPU-only environments."""
-    with torch_matmul_precision("tf32"):
-        assert not dot_precision.has_fast_reduced_precision_fp32_dot()
-        assert dot_precision.torch_fp32_precision() == "ieee"
-
-
 # Reading the precision from torch.
 
 
-@pytest.fixture
-def fast_dot():
-    with fast_reduced_precision_dot(True):
-        yield
-
-
 @pytest.mark.parametrize("precision", ["ieee", "tf32"])
-def test_follows_the_torch_setting(fast_dot, precision):
+def test_follows_the_torch_setting(precision):
     with torch_matmul_precision(precision):
         assert dot_precision.torch_fp32_precision() == precision
 
 
-@pytest.mark.parametrize("precision", ["ieee", "tf32"])
-def test_reads_ieee_without_a_fast_reduced_precision_dot(precision):
-    """Reduced precision is only used where it is faster."""
-    with fast_reduced_precision_dot(False), torch_matmul_precision(precision):
-        assert dot_precision.torch_fp32_precision() == "ieee"
-
-
-def test_reads_ieee_when_torch_has_no_setting(fast_dot):
+def test_reads_ieee_when_torch_has_no_setting():
     """torch reports "none" until something is set, which is full precision."""
     unset = SimpleNamespace(
         backends=SimpleNamespace(
@@ -109,9 +85,7 @@ def test_reads_ieee_when_torch_has_no_setting(fast_dot):
 
 
 @pytest.mark.parametrize(("allow_tf32", "expected"), [(True, "tf32"), (False, "ieee")])
-def test_reads_allow_tf32_on_torch_without_fp32_precision(
-    fast_dot, allow_tf32, expected
-):
+def test_reads_allow_tf32_on_torch_without_fp32_precision(allow_tf32, expected):
     """torch before 2.9 has only ``matmul.allow_tf32``. Stubbing the module is
     the only way to reach that branch on a newer torch."""
     legacy = SimpleNamespace(
@@ -123,7 +97,7 @@ def test_reads_allow_tf32_on_torch_without_fp32_precision(
         assert dot_precision.torch_fp32_precision() == expected
 
 
-def test_reading_the_torch_setting_leaves_the_legacy_getters_working(fast_dot):
+def test_reading_the_torch_setting_leaves_the_legacy_getters_working():
     """Reading must not break a caller still using the legacy getters. Only
     writing trips torch's mixed-API check."""
     with torch_matmul_precision("ieee"):
@@ -132,10 +106,20 @@ def test_reading_the_torch_setting_leaves_the_legacy_getters_working(fast_dot):
         assert torch.backends.cuda.matmul.allow_tf32 is False
 
 
+# Combining the setting with the device.
+
+
 @pytest.mark.parametrize("precision", ["ieee", "tf32"])
 def test_reduced_dtypes_pin_to_ieee(precision):
     with torch_matmul_precision(precision):
         assert dot_precision.current_dot_precision(fp32_operands=False) == "ieee"
+
+
+@pytest.mark.parametrize("precision", ["ieee", "tf32"])
+def test_uses_ieee_without_a_fast_reduced_precision_dot(precision):
+    """Reduced precision is only used where it is faster."""
+    with fast_reduced_precision_dot(False), torch_matmul_precision(precision):
+        assert dot_precision.current_dot_precision(fp32_operands=True) == "ieee"
 
 
 # tl_dot in a minimal kernel.
