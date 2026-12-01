@@ -40,13 +40,17 @@ o = triangle_attention(q, k, v, bias=pair_bias, mask=mask, scale=scale)
 
 See the docstring for the appropriate tensor layouts and other options.
 
-For inference with shared pair bias and mask across row chunks,
-`PreparedTriangleAttention` snapshots those inputs once and optionally fuses
-multiplication by an already sigmoid-transformed gate. Head count is inferred
-from the bias; head dimension is inferred from Q/K/V. The opt-in API accepts
-FP32 IEEE inference on gfx950, batch size one, head dimensions from 1 to 128,
-up to 32 rows per call, and sequence lengths up to 4096. Recreate the prepared
-object after changing the shared bias or mask. The functional API is unchanged.
+`PreparedTriangleAttention` is an opt-in inference API for reusing shared pair
+bias and mask across row chunks. It snapshots those inputs once and can fuse
+multiplication by an already sigmoid-transformed gate. Recreate the prepared
+object after changing the bias or mask.
+
+Performance depends on the shape and chunking; tune these choices for your
+workload.
+
+The prepared API supports FP32 IEEE inference on gfx950, batch size one, head
+dimensions from 1 to 128, up to 32 rows per call, and sequence lengths up to
+4096. Head count is inferred from the bias and head dimension from Q/K/V.
 
 Prepared-attention tests sweep head counts and dimensions, including the
 template and pair-attention configurations from the public
