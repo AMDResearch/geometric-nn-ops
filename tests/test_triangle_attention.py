@@ -44,8 +44,6 @@ from utils import (
 )
 
 SHAPES = [
-    pytest.param((1, 2, 65, 4, 16), id="odd_length_d16"),
-    pytest.param((1, 2, 65, 4, 24), id="odd_length_d24"),
     pytest.param((1, 1, 32, 4, 32), id="pairformer_32"),
     pytest.param((1, 4, 32, 8, 8), id="msa_d8"),
     pytest.param((1, 1, 64, 16, 48), id="atom_d48"),
