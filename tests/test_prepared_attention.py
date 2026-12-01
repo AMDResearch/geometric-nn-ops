@@ -8,7 +8,10 @@ import os
 import pytest
 import torch
 
-from geometric_nn_ops_torch.triangle import PreparedTriangleAttention
+from geometric_nn_ops_torch.triangle import (
+    PreparedTriangleAttention,
+    triangle_attention,
+)
 
 INTERPRET = os.environ.get("TRITON_INTERPRET") == "1"
 DEVICE = "cpu" if INTERPRET else "cuda"
@@ -146,6 +149,45 @@ def test_validation_rejects_unsupported_inputs():
         prepared(wrong_heads, wrong_heads, wrong_heads, start=0)
     with pytest.raises(ValueError, match="at least one head"):
         PreparedTriangleAttention(torch.empty(1, 1, 0, n, n, device=DEVICE), mask)
+
+
+def test_sequence_length_above_limit_is_rejected():
+    bias = torch.empty(1, 1, 1, 1, 1, device=DEVICE).expand(1, 1, 1, 4097, 4097)
+    with pytest.raises(ValueError, match="1 <= N <= 4096"):
+        PreparedTriangleAttention(bias, torch.empty(0, device=DEVICE))
+
+
+@pytest.mark.skipif(INTERPRET, reason="Large case requires a GPU")
+@pytest.mark.parametrize("n", [3585, 4096])
+@pytest.mark.parametrize("dim", [16, 32])
+def test_large_sequence_against_functional_and_fp64(n, dim):
+    rows, heads = 2, 4
+    start = n - rows
+    bias = torch.randn(1, 1, heads, n, n, device=DEVICE) * 0.1
+    mask = torch.rand(1, n, 1, 1, n, device=DEVICE) > 0.2
+    mask[..., 0] = True
+    prepared = PreparedTriangleAttention(bias, mask)
+    q, k, v = [torch.randn(1, rows, n, heads, dim, device=DEVICE) for _ in range(3)]
+    gate = torch.rand_like(q)
+    actual, lse = prepared(q, k, v, start=start, gate=gate, return_logsumexp=True)
+    functional = triangle_attention(q, k, v, bias=bias, mask=mask[:, start:]) * gate
+    assert torch.isfinite(actual).all()
+    assert torch.isfinite(lse).all()
+    torch.testing.assert_close(actual, functional, atol=1e-5, rtol=1e-4)
+
+    indices = [0, 127, n // 2, n - 1]
+    qc = q.transpose(2, 3)[:, :, :, indices].double()
+    kc, vc = [t.transpose(2, 3).double() for t in (k, v)]
+    logits = (qc * dim**-0.5) @ kc.transpose(-1, -2)
+    logits += bias[:, :, :, indices].double()
+    logits += 1e9 * (mask[:, start:].double() - 1)
+    expected = (logits.softmax(-1) @ vc).transpose(2, 3) * gate[:, :, indices].double()
+    torch.testing.assert_close(
+        actual[:, :, indices].double(), expected, atol=1e-5, rtol=1e-4
+    )
+    torch.testing.assert_close(
+        lse[:, :, :, indices].double(), logits.logsumexp(-1), atol=1e-5, rtol=1e-4
+    )
 
 
 @pytest.mark.parametrize("dim", [1, 128])

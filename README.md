@@ -45,7 +45,7 @@ For inference with shared pair bias and mask across row chunks,
 multiplication by an already sigmoid-transformed gate. Head count is inferred
 from the bias; head dimension is inferred from Q/K/V. The opt-in API accepts
 FP32 IEEE inference on gfx950, batch size one, head dimensions from 1 to 128,
-up to 32 rows per call, and sequence lengths up to 3488. Recreate the prepared
+up to 32 rows per call, and sequence lengths up to 4096. Recreate the prepared
 object after changing the shared bias or mask. The functional API retains its
 existing signature and uses tuned forward tile sizes for FP32 IEEE on gfx950;
 other configurations retain their existing tile sizes.

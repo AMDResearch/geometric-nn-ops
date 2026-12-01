@@ -48,7 +48,7 @@ class PreparedTriangleAttention:
     ``pair_bias``: [1, 1, H, N, N] FP32; ``mask``: [1, N, 1, 1, N] bool,
     True means keep. Q/K/V and optional *already sigmoid-transformed* gate use
     the public [1, rows, N, H, D] layout. Supports positive head counts,
-    head dimensions 1 to 128, batch=1, rows<=32, N<=3488, and FP32 gfx950
+    head dimensions 1 to 128, batch=1, rows<=32, N<=4096, and FP32 gfx950
     inference. Recreate after bias/mask updates.
 
     Construct once per shared bias and mask, then call with each Q/K/V chunk
@@ -61,8 +61,8 @@ class PreparedTriangleAttention:
             raise ValueError("pair_bias must have five axes")
         n = pair_bias.shape[-1]
         heads = pair_bias.shape[2]
-        if not 1 <= n <= 3488:
-            raise ValueError("Prepared attention requires 1 <= N <= 3488")
+        if not 1 <= n <= 4096:
+            raise ValueError("Prepared attention requires 1 <= N <= 4096")
         if heads < 1:
             raise ValueError("Prepared attention requires at least one head")
         _tensor(
