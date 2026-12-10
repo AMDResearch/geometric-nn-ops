@@ -13,8 +13,8 @@ def triangle_attention_torch(q, k, v, bias=None, mask=None, scale=None):
 
     Args:
         q, k, v: ``[B, N_seq, N_res, H, D]``.
-        bias: broadcastable to ``[B, 1, H, N_res, N_res]``; a ``[B, H, N, N]``
-            bias is unsqueezed to add the ``N_seq`` axis. ``None`` for no bias.
+        bias: broadcastable to ``[B, 1, H, N_res, N_res]``, or ``None`` for no
+            bias.
         mask: boolean, broadcastable to ``[B, N_seq, 1, 1, N_res]``; ``True``
             keeps. ``None`` means all-keep.
         scale: softmax scale; ``None`` -> ``D ** -0.5``.
@@ -33,8 +33,6 @@ def triangle_attention_torch(q, k, v, bias=None, mask=None, scale=None):
 
     logits = torch.einsum("bshid,bshjd->bshij", qs * scale, ks)
     if bias is not None:
-        if bias.dim() == 4:
-            bias = bias.unsqueeze(-4)  # [B, H, N, N] -> [B, 1, H, N, N]
         logits = logits + bias.to(acc)
     if mask is not None:
         logits = logits + masked_key_bias(mask, acc).to(acc)
