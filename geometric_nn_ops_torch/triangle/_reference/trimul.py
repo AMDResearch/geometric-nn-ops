@@ -24,14 +24,7 @@ Adapted from OpenFold-3.
 import torch
 import torch.nn.functional as F
 
-DIRECTIONS = ("outgoing", "incoming")
-
-
-def is_outgoing(direction: str) -> bool:
-    """Validate ``direction`` and reduce it to the combine's orientation."""
-    if direction not in DIRECTIONS:
-        raise ValueError(f"direction must be one of {DIRECTIONS}, got {direction!r}")
-    return direction == "outgoing"
+from geometric_nn_ops_torch.triangle._direction import is_outgoing
 
 
 def _permute_final_dims(t: torch.Tensor, inds: tuple[int, ...]) -> torch.Tensor:
