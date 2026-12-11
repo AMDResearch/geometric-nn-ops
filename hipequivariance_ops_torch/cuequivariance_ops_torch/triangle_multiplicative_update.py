@@ -6,7 +6,7 @@
 import enum
 import warnings
 
-from geometric_nn_ops_torch import _precision
+from geometric_nn_ops_torch import _torch_precision
 from geometric_nn_ops_torch.triangle import triangle_multiplicative_update as _tmu
 
 from ._mask import to_bool_mask
@@ -49,24 +49,24 @@ def _check_precision(precision) -> None:
     if precision in _NO_REQUEST:
         return
 
-    torch_precision = _precision.torch_precision()
+    torch_setting = _torch_precision.torch_fp32_precision()
 
-    if precision != torch_precision:
-        if torch_precision == _precision.IEEE:
+    if precision != torch_setting:
+        if torch_setting == _torch_precision.IEEE:
             warnings.warn(
                 f"requested triangle_multiplicative_update "
                 f"precision={precision_orig!r}, but "
-                f"torch.backends.cuda.matmul.fp32_precision "
-                f"is {torch_precision!r}. Matmuls will run in full fp32 without the "
-                f"speedup. Set the torch global to control precision.",
+                f"torch.backends.cuda.matmul.fp32_precision is "
+                f"{torch_setting!r}. Matmuls will run in full fp32 without "
+                f"the speedup. Set the torch global to control precision.",
                 stacklevel=3,
             )
         else:
             raise ValueError(
                 f"requested triangle_multiplicative_update "
                 f"precision={precision_orig!r}, but "
-                f"torch.backends.cuda.matmul.fp32_precision "
-                f"is {torch_precision!r}, which may not be able to satisfy the "
+                f"torch.backends.cuda.matmul.fp32_precision is "
+                f"{torch_setting!r}, which may not be able to satisfy the "
                 f"requirement. Set the torch global to control precision.",
             )
 
