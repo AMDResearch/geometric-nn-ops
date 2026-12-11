@@ -22,7 +22,7 @@ from geometric_nn_ops_torch.triangle._masking import mask_val
 from geometric_nn_ops_torch.triangle._reference.triangle_attention import (
     triangle_attention_torch,
 )
-from testutil import EMULATED_GPU, generator, masked_noise, oracle_tree, seeded_randn
+from testutil import generator, masked_noise, oracle_tree, seeded_randn
 from testutil.metrics import (
     Tolerance,
     assert_matches_oracle,
@@ -41,7 +41,6 @@ from utils import (
     gpu_arch,
     requires_gpu,
     skip_without_reduced_precision_dot,
-    xfail_if_emulated_xf32_is_fp32,
 )
 
 SHAPES = [
@@ -162,22 +161,6 @@ def test_masked_keys_are_ignored(request, impl, dtype):
         out_perturbed = impl(**perturbed, mask=mask, scale=D**-0.5)
         unmasked = impl(**tensors, mask=None, scale=D**-0.5)
         unmasked_perturbed = impl(**perturbed, mask=None, scale=D**-0.5)
-
-    # rocjitsu before https://github.com/ROCm/rocm-systems/commit/e59f42c853 has
-    # a bug that doesn't match hardware here. xfail until that commit is
-    # included in CI.
-    if (
-        EMULATED_GPU
-        and impl is triangle_attention_triton
-        and dtype is torch.bfloat16
-        and gpu_arch() in ("gfx1100", "gfx1151")
-    ):
-        request.node.add_marker(
-            pytest.mark.xfail(
-                strict=True,
-                reason="emulated gfx11 bf16: masked v perturbs the output",
-            )
-        )
 
     # gfx11 WMMA has a strange accumulator implementation that means the sign of
     # masked values actually does affect the output a small amount. See
@@ -475,10 +458,9 @@ def test_dynamic_entry_point():
     ],
     ids=["triton", "triton_dynamic"],
 )
-def test_tf32_changes_the_result(request, impl):
+def test_tf32_changes_the_result(impl):
     """Make sure the reduced precision actually affects the output."""
     skip_without_reduced_precision_dot()
-    xfail_if_emulated_xf32_is_fp32(request)
     B, N_seq, N_res, H, D = 1, 1, 32, 4, 32
     mask = make_key_mask(B, N_seq, N_res, "cuda", seed=5)
 

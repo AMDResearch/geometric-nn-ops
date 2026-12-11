@@ -74,19 +74,21 @@ def gpu_arch() -> str:
     return f"sm_{props.major}{props.minor}"
 
 
-def xfail_if_emulated_xf32_is_fp32(request: pytest.FixtureRequest) -> None:
-    """Strict xfail for tf32-vs-ieee tests under emulated gfx942.
+def xfail_if_emulated_gfx90a_fp16(
+    request: pytest.FixtureRequest, dtype: torch.dtype
+) -> None:
+    """Strict xfail for fp16 reference-gradient tests under emulated gfx90a.
 
-    rocjitsu currently just uses full fp32 for gfx942's ``v_mfma_f32_*_xf32``,
-    so tf32 and ieee give identical results there. Remove this when the rocjitsu
-    used in CI emulates xf32 input rounding (e.g.
-    https://github.com/ROCm/rocm-systems/pull/14809).
+    Under rocjitsu's gfx90a emulation, the fp16 gradients of the torch
+    references are several times less accurate than the tolerances allow, while
+    the forward matches. The cause is not known, and these tests haven't been
+    run on gfx90a hardware.
     """
-    if EMULATED_GPU and gpu_arch() == "gfx942":
+    if EMULATED_GPU and dtype is torch.float16 and gpu_arch() == "gfx90a":
         request.node.add_marker(
             pytest.mark.xfail(
                 strict=True,
-                reason="emulated gfx942 executes xf32 MFMA as full fp32",
+                reason="emulated gfx90a: fp16 reference gradients exceed tolerance",
             )
         )
 

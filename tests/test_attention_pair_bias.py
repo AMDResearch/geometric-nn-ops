@@ -21,7 +21,12 @@ from testutil.attention_pair_bias import (
     make_projection_biases,
 )
 from testutil.precision import torch_matmul_precision
-from utils import DTYPE_PRECISION_PARAM, DTYPES_PARAM, requires_gpu
+from utils import (
+    DTYPE_PRECISION_PARAM,
+    DTYPES_PARAM,
+    requires_gpu,
+    xfail_if_emulated_gfx90a_fp16,
+)
 
 # Structural tests: These use contrived scenarios where we know the answer
 # analytically.
@@ -270,8 +275,9 @@ def test_pair_bias_is_shared_across_the_multiplicity_axis():
 
 @requires_gpu
 @DTYPE_PRECISION_PARAM
-def test_reference_precision(dtype, precision):
+def test_reference_precision(request, dtype, precision):
     """The reference at ``dtype`` and ``precision`` against the same math in fp64."""
+    xfail_if_emulated_gfx90a_fp16(request, dtype)
     B, M, H, U, V, DH, Zc = 1, 1, 4, 32, 32, 16, 16
     tensors = make_op_tensors(B, M, H, U, V, DH, Zc, "cuda", torch.float32, seed=3)
     with torch_matmul_precision(precision):
@@ -287,9 +293,10 @@ def test_reference_precision(dtype, precision):
 
 @requires_gpu
 @DTYPES_PARAM
-def test_reference_precision_with_optional_projection_biases(dtype):
+def test_reference_precision_with_optional_projection_biases(request, dtype):
     """The same fp64-vs-``dtype`` check with the gate and output biases present,
     which are otherwise unexercised. Both sides are the reference."""
+    xfail_if_emulated_gfx90a_fp16(request, dtype)
     B, M, H, U, V, DH, Zc = 1, 1, 4, 32, 32, 16, 16
     tensors = make_op_tensors(B, M, H, U, V, DH, Zc, "cuda", torch.float32, seed=3)
     tensors |= make_projection_biases(H, DH, "cuda", torch.float32, seed=5)

@@ -41,7 +41,7 @@ from utils import (
     require_device_memory,
     requires_gpu,
     skip_without_reduced_precision_dot,
-    xfail_if_emulated_xf32_is_fp32,
+    xfail_if_emulated_gfx90a_fp16,
 )
 
 DIRECTIONS_PARAM = ["outgoing", "incoming"]
@@ -184,11 +184,10 @@ def test_broadcast_mask(impl, direction):
 
 
 @requires_gpu
-def test_tf32_changes_the_result(request):
+def test_tf32_changes_the_result():
     """Make sure the reduced precision actually affects the output."""
 
     skip_without_reduced_precision_dot()
-    xfail_if_emulated_xf32_is_fp32(request)
     N, C = 32, 32
     weights = make_weights(C, C, "cuda", torch.float32, seed=3)
     x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=4)
@@ -232,11 +231,12 @@ def test_triton_accuracy(direction, dtype, precision):
 
 @requires_gpu
 @DTYPE_PRECISION_PARAM
-def test_reference_precision(dtype, precision):
+def test_reference_precision(request, dtype, precision):
     """How much the reference loses at ``dtype``, both sides being the
     reference. The reference is the op's fallback for inputs the kernel cannot
     serve, and carries the backward for both paths, so this covers gradients as
     well as the forward."""
+    xfail_if_emulated_gfx90a_fp16(request, dtype)
     N, C = 32, 32
     weights = make_weights(C, C, "cuda", dtype, seed=3, requires_grad=True)
     x0, mask = make_pair_input(1, N, C, "cuda", dtype, seed=4, requires_grad=True)

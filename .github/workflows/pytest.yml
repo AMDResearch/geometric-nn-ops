@@ -85,18 +85,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Every single-GPU config rocjitsu ships except gfx90a, where Triton
-        # kernels seem to hang. CDNA uses the *_kmd variants, which are the ones
-        # meant for running programs through emulated KFD.
+        # CDNA uses the *_kmd variants, which are the ones meant for running
+        # programs through emulated KFD.
         include:
+          - gfx: gfx90a
+            config: gfx90a_mi210_kmd.json
           - gfx: gfx942
             config: gfx942_cdna3_kmd.json
           - gfx: gfx950
-            config: gfx950_mi355x_kmd.json
+            config: gfx950_mi350x_kmd.json
           - gfx: gfx1100
             config: gfx1100_w7900.json
           - gfx: gfx1151
-            config: gfx1151.json
+            config: gfx1151_8060s.json
           - gfx: gfx1201
             config: gfx1201_r9700.json
           - gfx: gfx1250
@@ -108,7 +109,7 @@ jobs:
       # The stable releases' rocjitsu is too old for this suite, so take it from
       # a pinned nightly. torch stays on the stable release above.
       ROCJITSU_INDEX: https://nightly.repo.amd.com/rocm/whl-next/
-      ROCJITSU_SDK_VERSION: "10.3.0a20261026"
+      ROCJITSU_SDK_VERSION: "10.4.0a20261211"
       ROCJITSU_DIR: ${{ github.workspace }}/../rocjitsu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,19 +133,20 @@ jobs:
           python -m pip install --only-binary=":all:"
           -e ".[test]" -e "./hipequivariance_ops_torch[test]"
 
-      # rocjitsu ships in the ROCm devel wheel, which is a 3 GB tarball inside a
-      # wheel. `mirage` and `librocjitsu.so` only depend on the C/C++ runtime,
-      # so extract just them and the config instead of the whole SDK.
+      # rocjitsu ships in the ROCm devel wheel (about 1 GB). `mirage`,
+      # `librocjitsu.so` and its `rocjitsu-memory` helper only depend on the
+      # C/C++ runtime, so extract just them and the config instead of
+      # installing the whole SDK.
       - name: Install rocjitsu
         run: |
           python -m pip download --no-deps --index-url "$ROCJITSU_INDEX" \
             "rocm-sdk-devel==$ROCJITSU_SDK_VERSION" -d "$RUNNER_TEMP/devel"
-          mkdir -p "$ROCJITSU_DIR"
-          unzip -p "$RUNNER_TEMP"/devel/rocm_sdk_devel-*.whl rocm_sdk_devel/_devel.tar \
-            | tar x -C "$ROCJITSU_DIR" --strip-components=1 --wildcards \
-              '_rocm_sdk_devel/bin/mirage' \
-              '_rocm_sdk_devel/lib/librocjitsu.so*' \
-              '_rocm_sdk_devel/share/rocjitsu/configs/${{ matrix.config }}'
+          unzip -q "$RUNNER_TEMP"/devel/rocm_sdk_devel-*.whl -d "$RUNNER_TEMP/devel" \
+            '_rocm_sdk_devel/bin/mirage' \
+            '_rocm_sdk_devel/lib/librocjitsu.so*' \
+            '_rocm_sdk_devel/libexec/rocjitsu/*' \
+            '_rocm_sdk_devel/share/rocjitsu/configs/${{ matrix.config }}'
+          mv "$RUNNER_TEMP/devel/_rocm_sdk_devel" "$ROCJITSU_DIR"
           rm -r "$RUNNER_TEMP/devel"
           "$ROCJITSU_DIR/bin/mirage" --version
 
@@ -154,8 +156,10 @@ jobs:
           --config "$ROCJITSU_DIR/share/rocjitsu/configs/${{ matrix.config }}" --
           python -c 'import torch; p = torch.cuda.get_device_properties(0); print(f"{torch.version.hip=}, {p.name=}, {p.gcnArchName=}")'
 
+      # --bit-exact uses rocjitsu's hardware-calibrated arithmetic where it has
+      # it and its default approximate arithmetic elsewhere.
       - name: Run emulated GPU tests
         run: >-
-          "$ROCJITSU_DIR/bin/mirage" run --in-process
+          "$ROCJITSU_DIR/bin/mirage" run --in-process --bit-exact
           --config "$ROCJITSU_DIR/share/rocjitsu/configs/${{ matrix.config }}" --
           python -m pytest -vrxs --durations=20 tests hipequivariance_ops_torch/tests
