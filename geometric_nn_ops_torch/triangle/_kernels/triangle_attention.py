@@ -1452,25 +1452,29 @@ def triangle_attention_triton(
 ):
     """Triangle attention on the canonical 5D layout, boolean mask.
 
-    q/k/v ``[B, N_seq, N_res, H, D]``; bias ``[B, 1, H, N_res, N_res]`` or
-    ``None``; mask ``[B, N_seq, 1, 1, N_res]`` boolean or ``None``.
+    q/k/v ``[B, N_seq, N_res, H, D]``; bias broadcastable to
+    ``[B, 1, H, N_res, N_res]`` or ``None``; mask boolean, broadcastable to
+    ``[B, N_seq, 1, 1, N_res]``, or ``None``.
     """
     if TritonEvoformer is None:
         raise RuntimeError(
             "Triton kernel unavailable. Ensure `triton` is installed and "
             "ROCm / CUDA is visible."
         )
-    Batch, N_seq, N_res = q.shape[0], q.shape[1], q.shape[2]
-    Head = q.shape[3]
+    Batch, N_seq, N_res, Head, _ = q.shape
 
+    # Copy bias and mask to contiguous tensors of the full shape for better
+    # performance. Reading them strided is slower.
     has_pair_bias = bias is not None
-    pair_bias = (
-        bias if has_pair_bias else q.new_zeros(()).expand(Batch, 1, Head, N_res, N_res)
-    )
+    if has_pair_bias:
+        pair_bias = bias.broadcast_to(Batch, 1, Head, N_res, N_res).contiguous()
+    else:
+        pair_bias = q.new_zeros(()).expand(Batch, 1, Head, N_res, N_res)
     if mask is None:
         res_mask = q.new_zeros(()).expand(Batch, N_seq, 1, 1, N_res)
     else:
-        res_mask = masked_key_bias(mask, q.dtype).to(q.dtype)
+        mask = mask.broadcast_to(Batch, N_seq, 1, 1, N_res)
+        res_mask = masked_key_bias(mask, q.dtype).to(q.dtype).contiguous()
 
     dot_precision = current_dot_precision(fp32_operands=q.dtype == torch.float32)
     return TritonEvoformer(
