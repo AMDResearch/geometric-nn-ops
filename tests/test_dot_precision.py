@@ -17,7 +17,7 @@ from geometric_nn_ops_torch.triangle._kernels import dot_precision
 from geometric_nn_ops_torch.triangle._kernels.dot_precision import tl_dot
 from testutil.precision import fast_reduced_precision_dot, torch_matmul_precision
 from triton_utils import require_reduced_precision_dot
-from utils import requires_gpu
+from utils import requires_gpu, xfail_if_emulated_xf32_is_fp32
 
 # Allowed-precision sets as the Triton backends report them, so resolution can
 # be tested without the hardware.
@@ -158,7 +158,8 @@ def test_tl_dot_computes_the_product(precision, with_acc):
 
 
 @requires_gpu
-def test_reduced_precision_is_less_accurate():
+def test_reduced_precision_is_less_accurate(request):
+    xfail_if_emulated_xf32_is_fp32(request)
     a, b, _ = matmul_inputs()
     reference = a.double() @ b.double()
     errors = {}
