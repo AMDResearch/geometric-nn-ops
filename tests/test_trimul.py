@@ -9,6 +9,7 @@ it whenever gradients are needed.
 """
 
 import contextlib
+import functools
 from types import SimpleNamespace
 from unittest import mock
 
@@ -19,14 +20,17 @@ triton = pytest.importorskip("triton")
 # ruff: noqa: E402
 
 
-from geometric_nn_ops_torch.triangle import _trimul, triangle_multiplicative_update
+from geometric_nn_ops_torch.triangle import (
+    _trimul,
+    triangle_multiplicative_update,
+    triangle_multiplicative_update_,
+)
 from geometric_nn_ops_torch.triangle._kernels.trimul import trimul_triton
 from geometric_nn_ops_torch.triangle._reference.trimul import trimul_torch
 from testutil import cast_tree
 from testutil.metrics import (
     TRIMUL_TOL,
     Tolerance,
-    assert_matches_oracle,
     cos,
     rel_fro,
 )
@@ -40,20 +44,60 @@ from testutil.trimul import (
 )
 from triton_utils import require_reduced_precision_dot
 from utils import (
+    DIRECTIONS_PARAM,
     DTYPE_PRECISION_PARAM,
     require_device_memory,
     requires_gpu,
     xfail_if_emulated_xf32_is_fp32,
 )
 
-DIRECTIONS_PARAM = ["outgoing", "incoming"]
-
-
-# The structural tests hold for both implementations. The accuracy tests take
-# the reference as their oracle, so there it is not also a candidate.
+# The two implementations of the update. The structural tests hold for both.
+# The accuracy tests take the reference as their oracle, so there it is not
+# also a candidate. The in-place update is built from these and is tested in
+# test_trimul_inplace.py.
 IMPLEMENTATION_PARAM = pytest.mark.parametrize(
     "impl", [trimul_torch, trimul_triton], ids=["reference", "triton"]
 )
+
+
+# Input validation
+
+ENTRY_POINT_PARAM = pytest.mark.parametrize(
+    "entry_point",
+    [
+        trimul_torch,
+        trimul_triton,
+        triangle_multiplicative_update,
+        triangle_multiplicative_update_,
+        functools.partial(triangle_multiplicative_update_, chunk_size=2),
+    ],
+    ids=["reference", "triton", "public", "in_place", "in_place_chunked"],
+)
+
+
+@requires_gpu
+@ENTRY_POINT_PARAM
+def test_non_bool_mask_is_rejected(entry_point):
+    N, C = 8, 16
+    weights = make_weights(C, C, "cuda", torch.float32, seed=1)
+    x, _ = make_pair_input(1, N, C, "cuda", torch.float32, seed=2)
+    mask = torch.ones(1, N, N, device="cuda", dtype=torch.float32)
+
+    with torch.no_grad(), pytest.raises(ValueError, match="mask must be bool"):
+        entry_point(x, "outgoing", mask, **weights)
+
+
+@requires_gpu
+@ENTRY_POINT_PARAM
+def test_unknown_direction_is_rejected(entry_point):
+    """A direction that is merely misspelled would otherwise compute the other
+    one."""
+    N, C = 12, 32
+    weights = make_weights(C, C, "cuda", torch.float32, seed=7)
+    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=8)
+
+    with torch.no_grad(), pytest.raises(ValueError, match="direction must be one of"):
+        entry_point(x, "outgoin", mask, **weights)
 
 
 # Structural tests: These use contrived scenarios where we know the answer
@@ -73,7 +117,7 @@ def make_masked_weights(c_z, c_hidden, *, biased):
 @requires_gpu
 @IMPLEMENTATION_PARAM
 @pytest.mark.parametrize("biased", [False, True], ids=["bias_free", "biased"])
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_fully_masked_input(impl, biased, direction):
     """An all-zero mask zeroes the combine and a zeroed ``g_out_weight`` fixes
     the gate, so every output position holds the same vector."""
@@ -98,7 +142,7 @@ def test_fully_masked_input(impl, biased, direction):
 @pytest.mark.parametrize(
     "which", ["p_in_bias", "g_in_bias", "p_out_bias", "g_out_bias"]
 )
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_each_projection_bias_contributes(impl, which, direction):
     """Zeroing any one bias changes the output, so none is silently dropped."""
     N, C = 16, 32
@@ -134,41 +178,27 @@ def test_direction_changes_the_result(impl):
     )
 
 
-@pytest.mark.parametrize(
-    "impl",
-    [trimul_torch, trimul_triton, triangle_multiplicative_update],
-    ids=["reference", "triton", "public"],
-)
-def test_non_bool_mask_is_rejected(impl):
-    N, C = 8, 16
-    weights = make_weights(C, C, "cpu", torch.float32, seed=1)
-    x, _ = make_pair_input(1, N, C, "cpu", torch.float32, seed=2)
-    mask = torch.ones(1, N, N, dtype=torch.float32)
-
-    with pytest.raises(ValueError, match="mask must be bool"):
-        impl(x, "outgoing", mask, **weights)
-
-
 @requires_gpu
-@pytest.mark.parametrize(
-    "impl",
-    [trimul_torch, trimul_triton, triangle_multiplicative_update],
-    ids=["reference", "triton", "public"],
-)
-def test_unknown_direction_is_rejected(impl):
-    """Every entry point, since a direction that is merely misspelled would
-    otherwise compute the other one."""
+@IMPLEMENTATION_PARAM
+@DIRECTIONS_PARAM
+def test_residual_is_added(impl, direction):
+    """``residual`` gives the update plus the residual. The Triton path adds it
+    in its output kernel which can differ in rounding, so not an exact check."""
     N, C = 12, 32
-    weights = make_weights(C, C, "cuda", torch.float32, seed=7)
-    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=8)
+    weights = make_weights(C, C, "cuda", torch.float32, seed=41)
+    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=42)
+    residual = torch.randn_like(x)
 
-    with pytest.raises(ValueError, match="direction must be one of"):
-        impl(x, "outgoin", mask, **weights)
+    with torch.no_grad():
+        out = impl(x, direction, mask, residual=residual, **weights)
+        expected = impl(x, direction, mask, **weights) + residual
+
+    torch.testing.assert_close(out, expected, rtol=1e-6, atol=1e-6)
 
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_mask_none(impl, direction):
     """``mask=None`` matches an explicit all-keep mask."""
     N, C = 12, 32
@@ -184,18 +214,27 @@ def test_mask_none(impl, direction):
             **weights,
         )
 
-    torch.testing.assert_close(out, expected, rtol=2e-3, atol=2e-3)
+    assert torch.equal(out, expected)
 
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
-def test_broadcast_mask(impl, direction):
-    """A mask with fewer leading dims than the input matches the expanded one."""
+@DIRECTIONS_PARAM
+@pytest.mark.parametrize(
+    "broadcast_over",
+    ["leading", "rows", "columns", "both_pair_dims"],
+)
+def test_broadcast_mask(impl, direction, broadcast_over):
+    """A mask broadcast over leading or pair dims matches the expanded one."""
     N, C, batch = 12, 32, 2
     weights = make_weights(C, C, "cuda", torch.float32, seed=31)
     x, mask = make_pair_input(batch, N, C, "cuda", torch.float32, seed=32)
-    broadcast = mask[0]
+    broadcast = {
+        "leading": mask[0],
+        "rows": mask[:, :1, :],
+        "columns": mask[:, :, :1],
+        "both_pair_dims": mask[:, :1, :1],
+    }[broadcast_over]
 
     with torch.no_grad():
         out = impl(x, direction, broadcast, **weights)
@@ -229,7 +268,7 @@ def test_tf32_changes_the_result(request):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @DTYPE_PRECISION_PARAM
 def test_triton_accuracy(direction, dtype, precision):
     """The kernel at ``dtype`` and ``precision`` against the reference in fp64.
@@ -274,7 +313,7 @@ def test_reference_precision(dtype, precision):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize(
     "shape", [(2, 48, 48, 128), (2, 3, 40, 40, 128)], ids=["batched", "5D"]
 )
@@ -296,7 +335,7 @@ def test_batched(direction, shape):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize("true_length", [32, 48], ids=["L32", "L48"])
 def test_block_padded(direction, true_length):
     """Real inputs are padded to a block: the first L residues are live and the
@@ -326,7 +365,7 @@ def test_block_padded(direction, true_length):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize("channels", [96, 128, 256], ids=["c96", "c128", "c256"])
 def test_channel_widths(direction, channels):
     """Non-standard channel widths."""
@@ -346,7 +385,7 @@ def test_channel_widths(direction, channels):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_hidden_differs_from_channels(direction):
     """``c_hidden`` narrower than ``c_z``, so the projections are not square."""
     N, C_z, C_hidden = 24, 64, 32
@@ -365,7 +404,7 @@ def test_hidden_differs_from_channels(direction):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 @pytest.mark.parametrize("gamma", ["zero", "tiny", "learned"])
 def test_layernorm_affine(direction, gamma):
     """Nontrivial LayerNorm affine, including zero/near-zero gamma."""
@@ -407,7 +446,7 @@ def test_layernorm_affine(direction, gamma):
 
 @pytest.mark.large
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_large(direction):
     """N=1024, where the reductions are far deeper than the small shapes. bf16
     only to keep memory down."""
@@ -428,7 +467,7 @@ def test_large(direction):
 
 @pytest.mark.large
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_large_n_no_int32_overflow(direction):
     """At N=4096, C=128 the flattened element count reaches 2**31, where a
     32-bit offset would wrap and give a finite but wrong result. Kept in bf16
@@ -549,7 +588,7 @@ def test_cpu_is_differentiable():
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_bf16_input_with_fp32_parameters(direction):
     """As in a model run in bf16 that keeps fp32 parameters. The parameters are
     cast to bf16."""
@@ -563,21 +602,23 @@ def test_bf16_input_with_fp32_parameters(direction):
 
 
 @requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@DIRECTIONS_PARAM
 def test_autocast(direction):
     """fp32 inputs under bf16 autocast, which runs the combine matmul in bf16."""
     x, mask, weights = build_config()
-    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-        out = triangle_multiplicative_update(x, direction, mask, **weights)
-    assert out.dtype == torch.float32
-    expected = trimul_torch(
-        x.double(),
-        direction,
+
+    def impl(x, direction, mask, **weights):
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            out = triangle_multiplicative_update(x, direction, mask, **weights)
+        assert out.dtype == torch.float32
+        return out
+
+    assert_forward_agrees_with_oracle(
+        x,
         mask,
-        **cast_tree(weights, torch.float64, requires_grad=False),
-    )
-    assert_matches_oracle(
-        [("update", out.double(), expected)],
-        TRIMUL_TOL[torch.bfloat16, "ieee"],
+        weights,
+        direction,
+        impl=impl,
+        tol=TRIMUL_TOL[torch.bfloat16, "ieee"],
         label=direction,
     )
