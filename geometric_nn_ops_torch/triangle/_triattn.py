@@ -20,6 +20,13 @@ import torch
 from ._kernels.triangle_attention import triangle_attention_triton
 from ._masking import check_bool_mask
 
+# Dtypes the kernel runs natively. Others are cast to fp32.
+_KERNEL_DTYPES = (torch.bfloat16, torch.float16, torch.float32)
+
+
+def _kernel_dtype(t: torch.Tensor) -> torch.dtype:
+    return t.dtype if t.dtype in _KERNEL_DTYPES else torch.float32
+
 
 def triangle_attention(
     q: torch.Tensor,
@@ -81,17 +88,17 @@ def triangle_attention(
         mask = mask.reshape(-1, *mask.shape[-4:])
 
     # Kernel runs bf16/fp16/fp32 natively (fp32 accumulators); only cast
-    # unsupported dtypes (e.g. fp64) down to fp32.
-    if orig_dtype in (torch.bfloat16, torch.float16, torch.float32):
-        compute_dtype = orig_dtype
-    else:
-        compute_dtype = torch.float32
+    # unsupported dtypes (e.g. fp64) down to fp32. qkv must all have the same
+    # dtype. The bias is loaded and added in fp32, so it can differ from q's
+    # dtype (happens under autocast).
+
+    compute_dtype = _kernel_dtype(q)
 
     o = triangle_attention_triton(
         q=q.to(compute_dtype),
         k=k.to(compute_dtype),
         v=v.to(compute_dtype),
-        bias=None if bias is None else bias.to(compute_dtype),
+        bias=None if bias is None else bias.to(_kernel_dtype(bias)),
         mask=mask,
         scale=scale,
         dynamic=dynamic,
