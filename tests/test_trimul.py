@@ -24,7 +24,9 @@ from geometric_nn_ops_torch.triangle._kernels.trimul import trimul_triton
 from geometric_nn_ops_torch.triangle._reference.trimul import trimul_torch
 from testutil import cast_tree
 from testutil.metrics import (
+    TRIMUL_TOL,
     Tolerance,
+    assert_matches_oracle,
     cos,
     rel_fro,
 )
@@ -544,3 +546,38 @@ def test_cpu_is_differentiable():
     assert x.grad is not None and torch.isfinite(x.grad).all()
     for key, weight in weights.items():
         assert weight.grad is not None, f"{key} received no gradient"
+
+
+@requires_gpu
+@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+def test_bf16_input_with_fp32_parameters(direction):
+    """As in a model run in bf16 that keeps fp32 parameters. The parameters are
+    cast to bf16."""
+    x, mask, weights = build_config()
+    x = x.bfloat16()
+    bf16_weights = cast_tree(weights, torch.bfloat16, requires_grad=False)
+    with torch.no_grad():
+        out = triangle_multiplicative_update(x, direction, mask, **weights)
+        expected = triangle_multiplicative_update(x, direction, mask, **bf16_weights)
+    assert torch.equal(out, expected)
+
+
+@requires_gpu
+@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+def test_autocast(direction):
+    """fp32 inputs under bf16 autocast, which runs the combine matmul in bf16."""
+    x, mask, weights = build_config()
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+        out = triangle_multiplicative_update(x, direction, mask, **weights)
+    assert out.dtype == torch.float32
+    expected = trimul_torch(
+        x.double(),
+        direction,
+        mask,
+        **cast_tree(weights, torch.float64, requires_grad=False),
+    )
+    assert_matches_oracle(
+        [("update", out.double(), expected)],
+        TRIMUL_TOL[torch.bfloat16, "ieee"],
+        label=direction,
+    )

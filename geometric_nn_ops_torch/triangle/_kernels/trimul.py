@@ -293,9 +293,10 @@ def triton_linear_fused(
 
     Args:
         x: Input tensor [..., K]
-        weight: Weight tensor [N, K] (same layout as nn.Linear.weight)
+        weight: Weight tensor [N, K] (same layout as nn.Linear.weight). Cast to the
+            dtype of x.
         dot_precision: tl.dot mode to use.
-        bias: Optional bias tensor [N]
+        bias: Optional bias tensor [N]. Cast to the dtype of x.
         other: Optional tensor to multiply with (same shape as output)
         mask: Optional mask tensor (broadcastable with output)
         add_tensor: Optional tensor to add to result (same shape as output)
@@ -304,6 +305,9 @@ def triton_linear_fused(
     Returns:
         Output tensor [..., N]
     """
+    weight = weight.to(x.dtype)
+    if bias is not None:
+        bias = bias.to(x.dtype)
     input_shape = x.shape
     K = input_shape[-1]
     M = x.numel() // K
