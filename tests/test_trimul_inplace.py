@@ -3,8 +3,9 @@
 
 """Tests for triangle_multiplicative_update_, the in-place inference variant.
 
-Tests that only make sense for the inplace path. The main tests are in
-test_trimul.py
+test_trimul.py tests the core logic through the functional implementations.
+Here, we check in-place entrypoint and that the chunked and unchunked paths
+produce identical output.
 """
 
 import pytest
@@ -19,25 +20,25 @@ from geometric_nn_ops_torch.triangle._kernels.trimul_chunked import (
 )
 from geometric_nn_ops_torch.triangle._reference.trimul import trimul_torch
 from testutil import cast_tree
-from testutil.metrics import TRIMUL_TOL, assert_matches_oracle
+from testutil.metrics import TRIMUL_TOL
 from testutil.precision import torch_matmul_precision
-from testutil.trimul import make_pair_input, make_projection_biases, make_weights
-from utils import DIRECTIONS_PARAM, requires_gpu
+from testutil.trimul import (
+    assert_forward_agrees_with_oracle,
+    make_pair_input,
+    make_projection_biases,
+    make_weights,
+)
+from utils import DIRECTIONS_PARAM, DTYPE_PRECISION_PARAM, requires_gpu
 
-# Narrower hidden width than C_z, so a channel slice in the wrong place cannot
-# line up by accident.
-C_Z, C_HIDDEN = 32, 16
 
-
-def make_case(batch, n, device, dtype, *, seed=0, requires_grad=False):
-    weights = make_weights(
-        C_Z, C_HIDDEN, device, dtype, seed=seed, requires_grad=requires_grad
-    ) | make_projection_biases(
-        C_Z, C_HIDDEN, device, dtype, seed=seed + 1, requires_grad=requires_grad
+def make_case(batch, n, device, dtype, *, c_z=32, c_hidden=16, seed=0):
+    """Inputs with projection biases. The default hidden width is narrower
+    than ``c_z``, so a channel slice in the wrong place cannot line up by
+    accident."""
+    weights = make_weights(c_z, c_hidden, device, dtype, seed=seed) | (
+        make_projection_biases(c_z, c_hidden, device, dtype, seed=seed + 1)
     )
-    x, mask = make_pair_input(
-        batch, n, C_Z, device, dtype, seed=seed + 2, requires_grad=requires_grad
-    )
+    x, mask = make_pair_input(batch, n, c_z, device, dtype, seed=seed + 2)
     return x, mask, weights
 
 
@@ -52,47 +53,17 @@ def run_inplace(x, mask, weights, direction, chunk_size):
     return out
 
 
-def assert_agrees_with_the_oracle(x, mask, weights, direction, chunk_size, label):
-    """Compare the in-place result against ``x`` plus the reference's update,
-    computed in fp64."""
-    with torch_matmul_precision("ieee"):
-        out = run_inplace(x, mask, weights, direction, chunk_size)
-    expected = x.double() + trimul_torch(
-        x.double(),
-        direction,
-        mask,
-        **cast_tree(weights, torch.float64, requires_grad=False),
-    )
-    assert_matches_oracle(
-        [("x + update", out.double(), expected)],
-        TRIMUL_TOL[x.dtype, "ieee"],
-        label=label,
-    )
+def inplace(chunk_size):
+    """The in-place op as an ``impl`` for ``assert_forward_agrees_with_oracle``
+    with ``adds_input=True``."""
+
+    def impl(x, direction, mask, **weights):
+        return run_inplace(x, mask, weights, direction, chunk_size)
+
+    return impl
 
 
-@requires_gpu
-@DIRECTIONS_PARAM
-@pytest.mark.parametrize("n", [31, 32], ids=["odd_n", "even_n"])
-@pytest.mark.parametrize("chunk_size", [None, 1, 5, 6, 8, 64])
-def test_matches_oracle(direction, n, chunk_size):
-    """Both N have midpoint 16. Chunk sizes 5 and 6 leave a short chunk before
-    it and 8 ends exactly on it; 64 is a single chunk per half."""
-    x, mask, weights = make_case(1, n, "cuda", torch.float32, seed=3)
-    assert_agrees_with_the_oracle(
-        x, mask, weights, direction, chunk_size, f"{direction}/N{n}/{chunk_size}"
-    )
-
-
-@requires_gpu
-@DIRECTIONS_PARAM
-@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16], ids=["fp32", "bf16"])
-@pytest.mark.parametrize("chunk_size", [1, 5, 16, 31])
-def test_chunk_size_does_not_change_the_result(direction, dtype, chunk_size):
-    """Every output element goes through the same kernels with the same inputs
-    whatever the chunking, so the results are identical, not just close. This
-    also relies on the combine matmul giving the same values for a slice of its
-    columns as for all of them."""
-    x, mask, weights = make_case(1, 31, "cuda", dtype, seed=15)
+def assert_chunked_matches_unchunked(x, mask, weights, direction, chunk_size):
     unchunked = run_inplace(x, mask, weights, direction, None)
     chunked = run_inplace(x, mask, weights, direction, chunk_size)
     assert torch.equal(chunked, unchunked)
@@ -100,67 +71,138 @@ def test_chunk_size_does_not_change_the_result(direction, dtype, chunk_size):
 
 @requires_gpu
 @DIRECTIONS_PARAM
-@pytest.mark.parametrize("batch", [2, (2, 3)], ids=["batched", "5D"])
-@pytest.mark.parametrize("mask_kind", ["none", "full", "broadcast"])
-def test_batch_and_mask(direction, batch, mask_kind):
-    """Leading dims (templates are 5D), and a mask that is absent or has fewer
-    leading dims than ``x``."""
-    x, mask, weights = make_case(batch, 32, "cuda", torch.float32, seed=5)
-    if mask_kind == "none":
-        mask = None
-    elif mask_kind == "broadcast":
-        mask = mask.reshape(-1, 32, 32)[0]
-    assert_agrees_with_the_oracle(
+@DTYPE_PRECISION_PARAM
+def test_matches_oracle(direction, dtype, precision):
+    """Unchunked in-place vs oracle. Other tests check chunked output is identical."""
+    x, mask, weights = make_case(1, 32, "cuda", dtype, seed=3)
+    with torch_matmul_precision(precision):
+        assert_forward_agrees_with_oracle(
+            x,
+            mask,
+            weights,
+            direction,
+            impl=inplace(None),
+            adds_input=True,
+            precision=precision,
+            label=f"{direction}/{dtype}/{precision}",
+        )
+
+
+@requires_gpu
+@DIRECTIONS_PARAM
+def test_autocast(direction):
+    x, mask, weights = make_case(1, 12, "cuda", torch.float32, seed=9)
+
+    def impl(x, direction, mask, **weights):
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            out = run_inplace(x, mask, weights, direction, None)
+        assert out.dtype == torch.float32
+        return out
+
+    assert_forward_agrees_with_oracle(
         x,
         mask,
         weights,
         direction,
-        4,
-        f"{direction}/{batch}/{mask_kind}",
+        impl=impl,
+        adds_input=True,
+        tol=TRIMUL_TOL[torch.bfloat16, "ieee"],
+        label=direction,
     )
 
 
-@requires_gpu
-@DIRECTIONS_PARAM
-def test_bf16(direction):
-    x, mask, weights = make_case(1, 33, "cuda", torch.bfloat16, seed=7)
-    assert_agrees_with_the_oracle(x, mask, weights, direction, 5, direction)
+# The Triton linear kernels tile rows by up to 128 and channels by up to 64,
+# and the chunked path calls them on ``chunk_size * N`` rows at a time. These
+# shapes put the rows per call below, across and on multiples of a tile, and
+# the channels within one tile and across several, with a partial last tile.
+# (batch, N, C_z, C_hidden).
+CHUNKED_SHAPES = [
+    pytest.param((), 9, 32, 16, id="N9"),
+    pytest.param((2,), 16, 32, 16, id="batched_N16"),
+    pytest.param((2, 3), 12, 32, 16, id="5D_N12"),
+    pytest.param((), 21, 96, 80, id="N21_C96"),
+]
+
+CHUNK_SIZES = {
+    "one": lambda n: 1,
+    # Leaves a one-column chunk just before the midpoint, where outgoing
+    # switches to its copies of the bottom half.
+    "below_midpoint": lambda n: (n + 1) // 2 - 1,
+    "midpoint": lambda n: (n + 1) // 2,
+    "whole": lambda n: n,
+}
 
 
 @requires_gpu
 @DIRECTIONS_PARAM
-@pytest.mark.parametrize("chunk_size", [None, 5])
-def test_bf16_input_with_fp32_parameters(direction, chunk_size):
-    """As in a model run in bf16 that keeps fp32 parameters. The parameters are
-    cast to bf16."""
-    x, mask, weights = make_case(1, 33, "cuda", torch.float32, seed=8)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.bfloat16], ids=["fp32", "bf16"])
+@pytest.mark.parametrize(("batch", "n", "c_z", "c_hidden"), CHUNKED_SHAPES)
+@pytest.mark.parametrize("chunk", list(CHUNK_SIZES))
+def test_chunked_matches_unchunked(direction, dtype, batch, n, c_z, c_hidden, chunk):
+    """This also relies on the combine matmul giving the same values for a
+    slice of its columns as for all of them."""
+    x, mask, weights = make_case(
+        batch, n, "cuda", dtype, c_z=c_z, c_hidden=c_hidden, seed=15
+    )
+    assert_chunked_matches_unchunked(x, mask, weights, direction, CHUNK_SIZES[chunk](n))
+
+
+def _mask_variant(mask, kind):
+    if kind == "none":
+        return None
+    if kind == "all_masked":
+        return torch.zeros_like(mask)
+    if kind == "leading_broadcast":
+        return mask[0]
+    rows, cols = {
+        "row_broadcast": (1, None),
+        "col_broadcast": (None, 1),
+        "scalar": (1, 1),
+    }[kind]
+    return mask[0, :rows, :cols]
+
+
+@requires_gpu
+@DIRECTIONS_PARAM
+@pytest.mark.parametrize(
+    "mask_kind",
+    [
+        "none",
+        "all_masked",
+        "leading_broadcast",
+        "row_broadcast",
+        "col_broadcast",
+        "scalar",
+    ],
+)
+def test_chunked_matches_unchunked_masks(direction, mask_kind):
+    """Masks that are absent, all false, or broadcast over leading or pair
+    dims, which the chunked path has to expand before slicing them."""
+    x, mask, weights = make_case((2,), 12, "cuda", torch.float32, seed=5)
+    mask = _mask_variant(mask, mask_kind)
+    assert_chunked_matches_unchunked(x, mask, weights, direction, 5)
+
+
+@requires_gpu
+@DIRECTIONS_PARAM
+def test_chunked_matches_unchunked_under_autocast(direction):
+    """fp32 inputs under bf16 autocast, where the chunked path's own combine
+    matmul runs in bf16."""
+    x, mask, weights = make_case(1, 12, "cuda", torch.float32, seed=8)
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        assert_chunked_matches_unchunked(x, mask, weights, direction, 5)
+
+
+@requires_gpu
+@DIRECTIONS_PARAM
+def test_chunked_bf16_input_with_fp32_parameters(direction):
+    """As in a model run in bf16 that keeps fp32 parameters, which are cast to
+    the input's dtype."""
+    x, mask, weights = make_case(1, 12, "cuda", torch.float32, seed=8)
     x = x.bfloat16()
     bf16_weights = cast_tree(weights, torch.bfloat16, requires_grad=False)
-    expected = run_inplace(x, mask, bf16_weights, direction, chunk_size)
-    assert torch.equal(run_inplace(x, mask, weights, direction, chunk_size), expected)
-
-
-@requires_gpu
-@DIRECTIONS_PARAM
-@pytest.mark.parametrize("chunk_size", [None, 5])
-def test_autocast(direction, chunk_size):
-    """fp32 inputs under bf16 autocast, which runs the combine matmul in bf16,
-    so the result is only as accurate as bf16."""
-    x, mask, weights = make_case(1, 33, "cuda", torch.float32, seed=9)
-    with torch.autocast("cuda", dtype=torch.bfloat16):
-        out = run_inplace(x, mask, weights, direction, chunk_size)
-    assert out.dtype == torch.float32
-    expected = x.double() + trimul_torch(
-        x.double(),
-        direction,
-        mask,
-        **cast_tree(weights, torch.float64, requires_grad=False),
-    )
-    assert_matches_oracle(
-        [("x + update", out.double(), expected)],
-        TRIMUL_TOL[torch.bfloat16, "ieee"],
-        label=f"{direction}/{chunk_size}",
-    )
+    expected = run_inplace(x, mask, bf16_weights, direction, 5)
+    assert torch.equal(run_inplace(x, mask, weights, direction, 5), expected)
 
 
 @pytest.mark.parametrize("chunk_size", [None, 2])
@@ -183,20 +225,6 @@ def test_rejects_autograd(which, chunk_size):
         )
 
     torch.testing.assert_close(x.detach(), before, rtol=0, atol=0)
-
-
-@requires_gpu
-@DIRECTIONS_PARAM
-@pytest.mark.parametrize("pair_shape", [(1, 32), (32, 1), (1, 1)])
-def test_mask_broadcast_over_pair_dims(direction, pair_shape):
-    """A mask broadcast along a pair dim, which the chunked path has to expand
-    before slicing it."""
-    x, _, weights = make_case((), 32, "cuda", torch.float32, seed=13)
-    generator = torch.Generator(device="cuda").manual_seed(14)
-    mask = torch.rand(pair_shape, device="cuda", generator=generator) < 0.7
-    assert_agrees_with_the_oracle(
-        x, mask, weights, direction, 5, f"{direction}/{pair_shape}"
-    )
 
 
 @DIRECTIONS_PARAM
@@ -225,7 +253,7 @@ def test_rejects_overlapping_input(direction, chunk_size):
 def test_no_grad_modes_accept_parameters(no_backward):
     """Parameters keep ``requires_grad`` in a model, which is fine wherever no
     graph is recorded, and changes nothing about the result."""
-    x, mask, weights = make_case(1, 32, "cuda", torch.float32, seed=9)
+    x, mask, weights = make_case(1, 12, "cuda", torch.float32, seed=9)
     expected = run_inplace(x, mask, weights, "outgoing", 2)
     weights = cast_tree(weights, torch.float32, requires_grad=True)
     with no_backward():
@@ -308,7 +336,7 @@ def test_chunking_bounds_peak_memory(direction):
     """With small chunks, the memory beyond ``x`` approaches ``a`` (the size of
     ``x`` here, as ``C_hidden == C_z``) plus, for outgoing, the copies of half
     of ``x``. Unchunked, it is several times ``x``."""
-    n, c = 128, 32
+    n, c = 32, 16
     weights = make_weights(c, c, "cuda", torch.float32, seed=11)
     x, mask = make_pair_input((), n, c, "cuda", torch.float32, seed=12)
     x_bytes = x.numel() * x.element_size()
