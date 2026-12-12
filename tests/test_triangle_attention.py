@@ -625,3 +625,20 @@ def test_pairformer_shape():
         Tolerance(1.0 - 1e-4, 5e-2),
         label="pairformer_384",
     )
+
+
+@requires_gpu
+def test_bias_dtype_is_kept():
+    """A bias in a kernel dtype other than q's, as under autocast with a bias
+    computed outside it, goes to the kernel as is rather than rounded to q's
+    dtype."""
+    N_seq, N_res, H, D = 2, 32, 4, 32
+    inputs = make_inputs(1, N_seq, N_res, H, D, "cuda", torch.bfloat16, seed=11)
+    bias = seeded_randn(*inputs["bias"].shape, device="cuda", seed=13)
+    qkv = {k: inputs[k] for k in ("q", "k", "v")}
+    with torch.no_grad():
+        out = triangle_attention(**qkv, bias=bias, scale=D**-0.5)
+        expected = triangle_attention_triton(**qkv, bias=bias, scale=D**-0.5)
+        rounded = triangle_attention(**qkv, bias=bias.bfloat16(), scale=D**-0.5)
+    assert torch.equal(out, expected)
+    assert not torch.equal(out, rounded)
