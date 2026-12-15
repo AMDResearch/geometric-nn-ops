@@ -8,8 +8,6 @@ from collections.abc import Sequence
 
 import torch
 
-from geometric_nn_ops_torch.triangle._torch.trimul import trimul_torch
-
 from . import (
     ORACLE_DEVICE,
     generator,
@@ -23,6 +21,7 @@ from .metrics import (
     assert_matches_oracle,
     assert_module_agrees_with_oracle,
 )
+from .reference import trimul_reference
 
 
 def make_weights(
@@ -186,7 +185,7 @@ def assert_forward_agrees_with_oracle(
     dtype = x.dtype
     with torch.no_grad():
         out = impl(x, direction, mask, **weights)
-        out_oracle = trimul_torch(
+        out_oracle = trimul_reference(
             to_oracle(x),
             direction,
             mask.to(device=ORACLE_DEVICE),
@@ -228,7 +227,7 @@ def assert_agrees_with_oracle(
         grad_out = seeded_randn(*x.shape, device=x.device, dtype=x.dtype, seed=11)
     out, keys, grads = fwd_bwd(impl, x, mask, weights, direction, grad_out)
     out_oracle, _, grads_oracle = fwd_bwd(
-        trimul_torch,
+        trimul_reference,
         to_oracle(x.detach()).requires_grad_(),
         mask.to(device=ORACLE_DEVICE),
         oracle_tree(weights),
@@ -256,7 +255,7 @@ def assert_stack_agrees_with_oracle(
     """
     oracle = copy.deepcopy(model).to(torch.float64)
     for layer in oracle.layers:
-        layer.impl = trimul_torch
+        layer.impl = trimul_reference
     if training and grad_out is None:
         grad_out = seeded_randn(*x.shape, device=x.device, dtype=x.dtype, seed=41)
     assert_module_agrees_with_oracle(
