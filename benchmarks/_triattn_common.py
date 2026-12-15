@@ -23,9 +23,7 @@ from geometric_nn_ops_torch.triangle._kernels.triangle_attention import (
     triangle_attention_triton,
 )
 from geometric_nn_ops_torch.triangle._masking import masked_key_bias
-from geometric_nn_ops_torch.triangle._torch.triangle_attention import (
-    triangle_attention_torch,
-)
+from testutil.reference import triangle_attention_reference
 
 # `public` is the public API, including its input handling. `sdpa` and `flex`
 # are alternatives to our op that a caller could use.
@@ -177,7 +175,7 @@ def make_implementations(args) -> dict:
     """
     options = {"dynamic": args.dynamic, "use_exp2": args.use_exp2}
     implementations = {
-        "reference": triangle_attention_torch,
+        "reference": triangle_attention_reference,
         "triton": functools.partial(triangle_attention_triton, **options),
         "public": functools.partial(triangle_attention, **options),
         "sdpa": sdpa_triangle_attention,

@@ -10,10 +10,6 @@ import torch
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from geometric_nn_ops_torch.triangle._torch.triangle_attention import (
-    triangle_attention_torch,
-)
-
 from . import (
     ORACLE_DEVICE,
     generator,
@@ -27,6 +23,7 @@ from .metrics import (
     assert_matches_oracle,
     assert_module_agrees_with_oracle,
 )
+from .reference import triangle_attention_reference
 
 # Inputs with an N_seq axis. `Oracle` can check a subset of their rows.
 ROW_KEYS = ("q", "k", "v")
@@ -136,7 +133,7 @@ class Oracle:
         *,
         rows=None,
         backward=True,
-        oracle=triangle_attention_torch,
+        oracle=triangle_attention_reference,
     ):
         q = tensors["q"]
         self.tensors = tensors
@@ -244,7 +241,7 @@ def chunked_reference(
         mask_slice = mask if mask is None or mask.shape[1] == 1 else mask[:, rows_slice]
         outs.append(
             checkpoint(
-                triangle_attention_torch,
+                triangle_attention_reference,
                 q[:, rows_slice],
                 k[:, rows_slice],
                 v[:, rows_slice],

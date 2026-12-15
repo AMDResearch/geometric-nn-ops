@@ -3,8 +3,8 @@
 
 """Tests for attention_pair_bias.
 
-There is no Triton implementation yet, so every test is just against the Torch
-reference.
+There is no Triton implementation yet, so these only test the torch
+implementation and the reference tests are limited to fp64 vs other dtypes.
 """
 
 import pytest
@@ -279,14 +279,14 @@ def test_pair_bias_is_shared_across_the_multiplicity_axis():
     )
 
 
-# Precision: with no Triton path yet both sides are the reference, so this only
-# bounds how much precision is lost at each dtype.
+# Precision: the torch implementation against itself in fp64. With no separate
+# reference, this only bounds how much precision is lost at each dtype.
 
 
 @requires_gpu
 @DTYPE_PRECISION_PARAM
-def test_reference_precision(request, dtype, precision):
-    """The reference at ``dtype`` and ``precision`` against the same math in fp64."""
+def test_torch_precision(request, dtype, precision):
+    """The op at ``dtype`` and ``precision`` against the same code in fp64."""
     xfail_if_emulated_gfx90a_fp16(request, dtype)
     B, M, H, U, V, DH, Zc = 1, 1, 4, 32, 32, 16, 16
     tensors = make_op_tensors(B, M, H, U, V, DH, Zc, "cuda", torch.float32, seed=3)
@@ -303,9 +303,9 @@ def test_reference_precision(request, dtype, precision):
 
 @requires_gpu
 @DTYPES_PARAM
-def test_reference_precision_with_optional_projection_biases(request, dtype):
+def test_torch_precision_with_optional_projection_biases(request, dtype):
     """The same fp64-vs-``dtype`` check with the gate and output biases present,
-    which are otherwise unexercised. Both sides are the reference."""
+    which are otherwise unexercised."""
     xfail_if_emulated_gfx90a_fp16(request, dtype)
     B, M, H, U, V, DH, Zc = 1, 1, 4, 32, 32, 16, 16
     tensors = make_op_tensors(B, M, H, U, V, DH, Zc, "cuda", torch.float32, seed=3)
