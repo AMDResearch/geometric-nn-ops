@@ -3,9 +3,10 @@
 
 """Microbenchmark the isolated triangle_multiplicative_update op.
 
-``--backends`` names the implementations to time. ``reference`` is the
-pure-torch reference, ``triton`` our Triton kernel, which has no backward, and
-``public`` the public API, which could dispatch to either.
+``--backends`` names the implementations to time. ``reference`` is the test
+oracle, ``torch`` the pure-torch implementation, ``triton`` our Triton kernel,
+which has no backward, and ``public`` the public API, which could dispatch to
+either of the last two.
 
 Each backend is checked against the fp64 reference before being timed: the
 forward, and the gradients if training is measured. Full correctness lives in

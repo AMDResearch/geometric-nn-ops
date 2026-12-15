@@ -10,11 +10,14 @@ from _bench_common import UniqueValues, positive_int
 from geometric_nn_ops_torch.triangle import triangle_multiplicative_update
 from geometric_nn_ops_torch.triangle._kernels.trimul import trimul_triton
 from geometric_nn_ops_torch.triangle._torch.trimul import trimul_torch
+from testutil.reference import trimul_reference
 
-# `public` measures the op a caller gets, whichever implementation dispatch
-# picks for it.
+# `reference` is the test oracle, a fixed baseline that doesn't move when the
+# torch implementation is optimized. `public` measures the op a caller gets,
+# whichever implementation dispatch picks for it.
 TRIMUL_IMPLEMENTATIONS = {
-    "reference": trimul_torch,
+    "reference": trimul_reference,
+    "torch": trimul_torch,
     "triton": trimul_triton,
     "public": triangle_multiplicative_update,
 }
