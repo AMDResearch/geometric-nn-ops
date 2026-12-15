@@ -19,7 +19,7 @@ the numerical correctness oracle.
 import torch
 
 from ._kernels.trimul import TRITON_AVAILABLE, trimul_triton
-from ._reference.trimul import trimul_torch
+from ._torch.trimul import trimul_torch
 
 __all__ = ["triangle_multiplicative_update"]
 

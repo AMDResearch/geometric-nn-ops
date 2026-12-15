@@ -5,7 +5,7 @@
 
 import torch
 
-from ._reference.attention_pair_bias import attention_pair_bias_torch
+from ._torch.attention_pair_bias import attention_pair_bias_torch
 
 
 def attention_pair_bias(

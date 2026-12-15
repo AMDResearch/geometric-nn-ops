@@ -23,7 +23,7 @@ from geometric_nn_ops_torch.triangle._kernels.triangle_attention import (
     triangle_attention_triton,
 )
 from geometric_nn_ops_torch.triangle._masking import masked_key_bias
-from geometric_nn_ops_torch.triangle._reference.triangle_attention import (
+from geometric_nn_ops_torch.triangle._torch.triangle_attention import (
     triangle_attention_torch,
 )
 

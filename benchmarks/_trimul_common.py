@@ -9,7 +9,7 @@ from _bench_common import UniqueValues, positive_int
 
 from geometric_nn_ops_torch.triangle import triangle_multiplicative_update
 from geometric_nn_ops_torch.triangle._kernels.trimul import trimul_triton
-from geometric_nn_ops_torch.triangle._reference.trimul import trimul_torch
+from geometric_nn_ops_torch.triangle._torch.trimul import trimul_torch
 
 # `public` measures the op a caller gets, whichever implementation dispatch
 # picks for it.

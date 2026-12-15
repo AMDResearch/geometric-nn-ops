@@ -19,7 +19,7 @@ from geometric_nn_ops_torch.triangle._kernels.triangle_attention import (
     triangle_attention_triton,
 )
 from geometric_nn_ops_torch.triangle._masking import mask_val
-from geometric_nn_ops_torch.triangle._reference.triangle_attention import (
+from geometric_nn_ops_torch.triangle._torch.triangle_attention import (
     triangle_attention_torch,
 )
 from testutil import generator, masked_noise, oracle_tree, seeded_randn

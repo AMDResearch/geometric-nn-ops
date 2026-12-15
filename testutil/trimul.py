@@ -8,7 +8,7 @@ from collections.abc import Sequence
 
 import torch
 
-from geometric_nn_ops_torch.triangle._reference.trimul import trimul_torch
+from geometric_nn_ops_torch.triangle._torch.trimul import trimul_torch
 
 from . import (
     ORACLE_DEVICE,

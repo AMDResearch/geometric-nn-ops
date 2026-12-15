@@ -10,7 +10,7 @@ import torch
 import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
-from geometric_nn_ops_torch.triangle._reference.triangle_attention import (
+from geometric_nn_ops_torch.triangle._torch.triangle_attention import (
     triangle_attention_torch,
 )
 

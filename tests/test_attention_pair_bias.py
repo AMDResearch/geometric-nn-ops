@@ -11,7 +11,7 @@ import pytest
 import torch
 
 from geometric_nn_ops_torch.triangle import attention_pair_bias
-from geometric_nn_ops_torch.triangle._reference.attention_pair_bias import (
+from geometric_nn_ops_torch.triangle._torch.attention_pair_bias import (
     attention_pair_bias_torch,
 )
 from testutil import cast_tree, masked_noise
