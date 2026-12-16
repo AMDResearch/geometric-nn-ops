@@ -7,6 +7,8 @@ columns at a time, for any backend's :class:`TrimulStages`.
 The chunking algorithm is from OpenFold3's in-place inference path.
 """
 
+import itertools
+
 import torch
 
 from geometric_nn_ops_torch.triangle._masking import check_bool_mask
@@ -49,7 +51,13 @@ class _IncomingChunks:
         self.x, self.mask, self.chunk_size = x, mask, chunk_size
 
     def __iter__(self):
-        for start, length in _chunks(0, self.x.shape[_COL], self.chunk_size):
+        n = self.x.shape[_COL]
+        half_n = (n + 1) // 2
+        # Incoming doesn't need to split chunks at the midpoint the way outgoing
+        # does, but we do anyway for now for bitwise identical results to OF3.
+        for start, length in itertools.chain(
+            _chunks(0, half_n, self.chunk_size), _chunks(half_n, n, self.chunk_size)
+        ):
             columns = self.x.narrow(_COL, start, length)
             yield columns, columns, _narrow(self.mask, _COL, start, length)
 
