@@ -181,6 +181,17 @@ class TrimulStack(torch.nn.Module):
         return x
 
 
+def forward_oracle(x, direction, mask, weights):
+    """The reference update of ``x`` in fp64, on ``ORACLE_DEVICE``."""
+    with torch.no_grad():
+        return trimul_reference(
+            to_oracle(x),
+            direction,
+            mask.to(device=ORACLE_DEVICE),
+            **oracle_tree(weights, requires_grad=False),
+        )
+
+
 def assert_forward_agrees_with_oracle(
     x,
     mask,
@@ -205,15 +216,9 @@ def assert_forward_agrees_with_oracle(
     dtype = x.dtype
     with torch.no_grad():
         out = impl(x, direction, mask, **weights)
-        x_oracle = to_oracle(x)
-        out_oracle = trimul_reference(
-            x_oracle,
-            direction,
-            mask.to(device=ORACLE_DEVICE),
-            **oracle_tree(weights, requires_grad=False),
-        )
-        if adds_input:
-            out_oracle = x_oracle + out_oracle
+    out_oracle = forward_oracle(x, direction, mask, weights)
+    if adds_input:
+        out_oracle = to_oracle(x) + out_oracle
 
     assert_matches_oracle(
         [("out", out, out_oracle)],

@@ -40,6 +40,7 @@ from testutil.reference import trimul_reference
 from testutil.trimul import (
     assert_agrees_with_oracle,
     assert_forward_agrees_with_oracle,
+    forward_oracle,
     make_pair_input,
     make_projection_biases,
     make_weights,
@@ -56,6 +57,45 @@ from utils import (
 IMPLEMENTATION_PARAM = pytest.mark.parametrize(
     "impl", [trimul_torch, trimul_triton], ids=["torch", "triton"]
 )
+
+
+# Input validation
+
+ENTRY_POINT_PARAM = pytest.mark.parametrize(
+    "entry_point",
+    [
+        trimul_torch,
+        trimul_triton,
+        triangle_multiplicative_update,
+        triangle_multiplicative_update_,
+        functools.partial(triangle_multiplicative_update_, chunk_size=2),
+    ],
+    ids=["torch", "triton", "public", "in_place", "in_place_chunked"],
+)
+
+
+@ENTRY_POINT_PARAM
+def test_non_bool_mask_is_rejected(entry_point):
+    N, C = 8, 16
+    weights = make_weights(C, C, "cpu", torch.float32, seed=1)
+    x, _ = make_pair_input(1, N, C, "cpu", torch.float32, seed=2)
+    mask = torch.ones(1, N, N, dtype=torch.float32)
+
+    with torch.no_grad(), pytest.raises(ValueError, match="mask must be bool"):
+        entry_point(x, "outgoing", mask, **weights)
+
+
+@requires_gpu
+@ENTRY_POINT_PARAM
+def test_unknown_direction_is_rejected(entry_point):
+    """A direction that is merely misspelled would otherwise compute the other
+    one."""
+    N, C = 12, 32
+    weights = make_weights(C, C, "cuda", torch.float32, seed=7)
+    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=8)
+
+    with torch.no_grad(), pytest.raises(ValueError, match="direction must be one of"):
+        entry_point(x, "outgoin", mask, **weights)
 
 
 # Structural tests: These use contrived scenarios where we know the answer
@@ -140,49 +180,6 @@ def test_direction_changes_the_result(impl):
     )
 
 
-@pytest.mark.parametrize(
-    "impl",
-    [
-        trimul_torch,
-        trimul_triton,
-        triangle_multiplicative_update,
-        triangle_multiplicative_update_,
-    ],
-    ids=["torch", "triton", "public", "in_place"],
-)
-def test_non_bool_mask_is_rejected(impl):
-    N, C = 8, 16
-    weights = make_weights(C, C, "cpu", torch.float32, seed=1)
-    x, _ = make_pair_input(1, N, C, "cpu", torch.float32, seed=2)
-    mask = torch.ones(1, N, N, dtype=torch.float32)
-
-    with pytest.raises(ValueError, match="mask must be bool"):
-        impl(x, "outgoing", mask, **weights)
-
-
-@requires_gpu
-@pytest.mark.parametrize(
-    "impl",
-    [
-        trimul_torch,
-        trimul_triton,
-        triangle_multiplicative_update,
-        triangle_multiplicative_update_,
-        functools.partial(triangle_multiplicative_update_, chunk_size=2),
-    ],
-    ids=["torch", "triton", "public", "in_place", "in_place_chunked"],
-)
-def test_unknown_direction_is_rejected(impl):
-    """Every entry point, since a direction that is merely misspelled would
-    otherwise compute the other one."""
-    N, C = 12, 32
-    weights = make_weights(C, C, "cuda", torch.float32, seed=7)
-    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=8)
-
-    with pytest.raises(ValueError, match="direction must be one of"):
-        impl(x, "outgoin", mask, **weights)
-
-
 @requires_gpu
 @IMPLEMENTATION_PARAM
 @DIRECTIONS_PARAM
@@ -219,18 +216,27 @@ def test_mask_none(impl, direction):
             **weights,
         )
 
-    torch.testing.assert_close(out, expected, rtol=2e-3, atol=2e-3)
+    assert_equal(out, expected)
 
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
 @DIRECTIONS_PARAM
-def test_broadcast_mask(impl, direction):
-    """A mask with fewer leading dims than the input matches the expanded one."""
+@pytest.mark.parametrize(
+    "broadcast_over",
+    ["leading", "rows", "columns", "both_pair_dims"],
+)
+def test_broadcast_mask(impl, direction, broadcast_over):
+    """A mask broadcast over leading or pair dims matches the expanded one."""
     N, C, batch = 12, 32, 2
     weights = make_weights(C, C, "cuda", torch.float32, seed=31)
     x, mask = make_pair_input(batch, N, C, "cuda", torch.float32, seed=32)
-    broadcast = mask[0]
+    broadcast = {
+        "leading": mask[0],
+        "rows": mask[:, :1, :],
+        "columns": mask[:, :, :1],
+        "both_pair_dims": mask[:, :1, :1],
+    }[broadcast_over]
 
     with torch.no_grad():
         out = impl(x, direction, broadcast, **weights)
@@ -531,20 +537,15 @@ def test_autocast(impl, direction):
     N, C = 12, 32
     weights = make_weights(C, C, "cuda", torch.float32, seed=1)
     x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=3)
-    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-        out = impl(x, direction, mask, **weights)
-    no_autocast = impl(x, direction, mask, **weights)
-    expected = trimul_reference(
-        x.double(),
-        direction,
-        mask,
-        **cast_tree(weights, torch.float64, requires_grad=False),
-    )
+    with torch.no_grad():
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            out = impl(x, direction, mask, **weights)
+        no_autocast = impl(x, direction, mask, **weights)
     assert_not_equal(
         out.to(no_autocast.dtype), no_autocast, "autocast should give different output"
     )
     assert_matches_oracle(
-        [("update", out.double(), expected)],
+        [("update", out, forward_oracle(x, direction, mask, weights))],
         TRIMUL_TOL[torch.bfloat16, "ieee"],
         label=direction,
     )
