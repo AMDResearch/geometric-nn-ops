@@ -109,9 +109,12 @@ class TrimulStages(abc.ABC):
         broadcasts against the output, or is ``None``."""
 
     @abc.abstractmethod
-    def output(self, o: torch.Tensor, z_n: torch.Tensor) -> torch.Tensor:
-        """``sigmoid(z_n @ g_out^T) * (LayerNorm(o) @ p_out^T)``, where ``z_n``
-        is the normalized input at the same positions as ``o``."""
+    def output(
+        self, o: torch.Tensor, z_n: torch.Tensor, add: torch.Tensor | None = None
+    ) -> torch.Tensor:
+        """``sigmoid(z_n @ g_out^T) * (LayerNorm(o) @ p_out^T)``, plus ``add``
+        if given, where ``z_n`` is the normalized input at the same positions as
+        ``o``."""
 
 
 def compute_update(

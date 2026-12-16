@@ -50,13 +50,14 @@ class TorchStages(TrimulStages):
         )
         return p if mask is None else p * mask
 
-    def output(self, o, z_n):
+    def output(self, o, z_n, add=None):
         o = F.layer_norm(
             o, o.shape[-1:], self.norm_out_weight, self.norm_out_bias, self.eps
         )
         o = F.linear(o, self.p_out_weight, self.p_out_bias)
         g = torch.sigmoid(F.linear(z_n, self.g_out_weight, self.g_out_bias))
-        return o * g
+        out = o * g
+        return out if add is None else out + add
 
 
 def trimul_torch(x, direction="outgoing", mask=None, **params):

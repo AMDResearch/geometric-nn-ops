@@ -442,19 +442,20 @@ class TritonStages(TrimulStages):
             mask=mask,
         )
 
-    def output(self, o, z_n):
+    def output(self, o, z_n, add=None):
         o = triton_layernorm(o, self.norm_out_weight, self.norm_out_bias, self.eps)
         o = triton_linear_fused(
             o, self.p_out_weight, _dot_precision(o), bias=self.p_out_bias
         )
-        g = triton_linear_fused(
+        return triton_linear_fused(
             z_n,
             self.g_out_weight,
             _dot_precision(z_n),
             bias=self.g_out_bias,
+            other=o,
+            add_tensor=add,
             apply_sigmoid=True,
         )
-        return o * g
 
 
 def trimul_triton(x, direction="outgoing", mask=None, **params):
