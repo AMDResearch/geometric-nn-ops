@@ -1,12 +1,10 @@
 # Copyright Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pure-torch reference math for attention_pair_bias.
+"""Pure-torch attention_pair_bias.
 
-Defines the documented semantics of the op and doubles as the numerical oracle
-in the tests. Fully autograd-differentiable; imports no Triton. See
-``.._attention_pair_bias`` for the layout conventions and the argument
-documentation.
+Fully autograd-differentiable; imports no Triton. See ``.._attention_pair_bias``
+for the layout conventions and the argument documentation.
 """
 
 import torch
@@ -23,6 +21,9 @@ def _project_pair_bias(z, ln_z_weight, proj_z_weight, eps):
     return pz.permute(0, 3, 1, 2).contiguous()  # (B,H,U,V)
 
 
+# This is currently the only implementation. If you optimize it, copy this (or a
+# simplified version) to testutil.reference as the reference implementation for
+# tests.
 def attention_pair_bias_torch(
     s,
     q,

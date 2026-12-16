@@ -16,7 +16,7 @@
 # Copyright Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Pure-torch reference math for triangle_multiplicative_update.
+"""Pure-torch triangle_multiplicative_update.
 
 Adapted from OpenFold-3.
 """

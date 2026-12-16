@@ -12,7 +12,7 @@ import torch
 from geometric_nn_ops_torch.triangle._masking import check_bool_mask
 
 # For now we reuse this from the pure torch implementation.
-from geometric_nn_ops_torch.triangle._reference.trimul import (
+from geometric_nn_ops_torch.triangle._torch.trimul import (
     _combine_projections,
     is_outgoing,
 )

@@ -19,15 +19,13 @@ from geometric_nn_ops_torch.triangle._kernels.triangle_attention import (
     triangle_attention_triton,
 )
 from geometric_nn_ops_torch.triangle._masking import mask_val
-from geometric_nn_ops_torch.triangle._reference.triangle_attention import (
-    triangle_attention_torch,
-)
 from testutil import generator, masked_noise, oracle_tree, seeded_randn
 from testutil.metrics import (
     Tolerance,
     assert_matches_oracle,
 )
 from testutil.precision import torch_matmul_precision
+from testutil.reference import triangle_attention_reference
 from testutil.triangle_attention import (
     assert_agrees_with_oracle,
     comparisons,
@@ -54,7 +52,7 @@ SHAPES = [
 # unavailable, so it is the Triton path. The reference takes the canonical 5D
 # layout only, and is the oracle rather than something the op can run.
 IMPLEMENTATIONS = {
-    "reference": triangle_attention_torch,
+    "reference": triangle_attention_reference,
     "triton": triangle_attention_triton,
 }
 IMPLEMENTATION_PARAM = pytest.mark.parametrize(
@@ -598,7 +596,7 @@ def test_pairformer_shape():
 
     with torch.no_grad():
         out = triangle_attention(**tensors, scale=None)
-        out_oracle = triangle_attention_torch(
+        out_oracle = triangle_attention_reference(
             **oracle_tree(tensors, requires_grad=False), scale=None
         )
 
