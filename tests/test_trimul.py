@@ -200,6 +200,29 @@ def test_residual_is_added(impl, direction):
 
 @requires_gpu
 @IMPLEMENTATION_PARAM
+def test_strided_parameters(impl):
+    """Bias and LayerNorm vectors that are strided views give the same result
+    as contiguous copies."""
+    N, C = 12, 32
+    weights = make_weights(C, C, "cuda", torch.float32, seed=43) | (
+        make_projection_biases(C, C, "cuda", torch.float32, seed=44)
+    )
+    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=45)
+    # Every other element of a buffer holding other values in between.
+    strided = {
+        name: torch.stack([t, -t], dim=-1)[..., 0] if t.ndim == 1 else t
+        for name, t in weights.items()
+    }
+
+    with torch.no_grad():
+        out = impl(x, "outgoing", mask, **strided)
+        expected = impl(x, "outgoing", mask, **weights)
+
+    assert_equal(out, expected)
+
+
+@requires_gpu
+@IMPLEMENTATION_PARAM
 @DIRECTIONS_PARAM
 def test_mask_none(impl, direction):
     """``mask=None`` matches an explicit all-keep mask."""

@@ -253,6 +253,8 @@ def triton_layernorm(
 
     x_2d = x.reshape(M, N).contiguous()
     output_2d = torch.empty_like(x_2d)
+    # The kernel indexes the parameters as contiguous.
+    weight, bias = weight.contiguous(), bias.contiguous()
 
     BLOCK_SIZE = min(1024, triton.next_power_of_2(N))
     ROWS_PER_PROGRAM = 8
@@ -304,7 +306,8 @@ def triton_linear_fused(
     """
     weight = weight.to(x.dtype)
     if bias is not None:
-        bias = bias.to(x.dtype)
+        # The kernel indexes the bias as contiguous.
+        bias = bias.to(x.dtype).contiguous()
     input_shape = x.shape
     K = input_shape[-1]
     M = x.numel() // K
