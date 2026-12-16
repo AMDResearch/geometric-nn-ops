@@ -122,12 +122,13 @@ def compute_update(
     x: torch.Tensor,
     direction: str,
     mask: torch.Tensor | None,
+    residual: torch.Tensor | None = None,
 ) -> torch.Tensor:
-    """The update of all of ``x`` at once."""
+    """The update of all of ``x`` at once, plus ``residual`` if given."""
     outgoing = is_outgoing(direction)
     check_bool_mask(mask)
     z_n = stages.normalize(x)
     p = stages.project(z_n, None if mask is None else mask.unsqueeze(-1), slice(None))
     c_hidden = stages.c_hidden
     o = combine_projections(p[..., :c_hidden], p[..., c_hidden:], outgoing)
-    return stages.output(o, z_n)
+    return stages.output(o, z_n, add=residual)

@@ -60,11 +60,11 @@ class TorchStages(TrimulStages):
         return out if add is None else out + add
 
 
-def trimul_torch(x, direction="outgoing", mask=None, **params):
+def trimul_torch(x, direction="outgoing", mask=None, *, residual=None, **params):
     """Triangle multiplicative update in stock PyTorch.
 
     ``x`` is ``[*, N, N, C_z]`` and ``mask`` is an optional boolean
     ``[*, N, N]`` (``True`` = keep). ``params`` are the arguments of
-    :class:`TrimulStages`.
+    :class:`TrimulStages`. A ``residual`` is added to the update.
     """
-    return compute_update(TorchStages(**params), x, direction, mask)
+    return compute_update(TorchStages(**params), x, direction, mask, residual)

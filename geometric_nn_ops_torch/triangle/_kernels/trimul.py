@@ -458,9 +458,10 @@ class TritonStages(TrimulStages):
         )
 
 
-def trimul_triton(x, direction="outgoing", mask=None, **params):
+def trimul_triton(x, direction="outgoing", mask=None, *, residual=None, **params):
     """Triangle multiplicative update using fused Triton kernels. Forward only.
 
-    Takes the same arguments as ``trimul_torch``; see it for the layouts.
+    Takes the same arguments as ``trimul_torch``; see it for the layouts. A
+    ``residual`` is added to the update inside the output kernel.
     """
-    return compute_update(TritonStages(**params), x, direction, mask)
+    return compute_update(TritonStages(**params), x, direction, mask, residual)
