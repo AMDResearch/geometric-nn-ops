@@ -21,7 +21,8 @@ provides.
 
 The torch and Triton implementations differ only in how they normalize and
 project. :class:`TrimulStages` is that interface, and :func:`compute_update`
-builds the update from it, so both backends share one composition.
+and the chunked in-place update in ``_trimul_chunked`` build the update from
+it, so both backends share one composition.
 """
 
 import abc

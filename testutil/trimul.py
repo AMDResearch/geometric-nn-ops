@@ -182,10 +182,22 @@ class TrimulStack(torch.nn.Module):
 
 
 def assert_forward_agrees_with_oracle(
-    x, mask, weights, direction, *, impl, precision="ieee", tol=None, label=""
+    x,
+    mask,
+    weights,
+    direction,
+    *,
+    impl,
+    precision="ieee",
+    tol=None,
+    label="",
+    adds_input=False,
 ):
     """Run the ``impl`` on the inputs as given and the reference in fp64,
-    compare the forward output.
+    compare the forward output. ``impl`` must not modify its inputs, so pass
+    an in-place update through a wrapper that copies ``x``. With
+    ``adds_input``, ``impl`` returns ``x`` plus the update, as the in-place
+    update does.
 
     ``precision`` only selects the tolerance; the caller sets it on torch. The
     fp64 oracle is unaffected by it.
@@ -193,12 +205,15 @@ def assert_forward_agrees_with_oracle(
     dtype = x.dtype
     with torch.no_grad():
         out = impl(x, direction, mask, **weights)
+        x_oracle = to_oracle(x)
         out_oracle = trimul_reference(
-            to_oracle(x),
+            x_oracle,
             direction,
             mask.to(device=ORACLE_DEVICE),
             **oracle_tree(weights, requires_grad=False),
         )
+        if adds_input:
+            out_oracle = x_oracle + out_oracle
 
     assert_matches_oracle(
         [("out", out, out_oracle)],
