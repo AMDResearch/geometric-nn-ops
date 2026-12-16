@@ -27,7 +27,7 @@ def test_tri_attn_routes_through_shim():
     q = torch.randn(B, N_seq, H, N_res, D, device=device, dtype=dtype)
     k = torch.randn_like(q)
     v = torch.randn_like(q)
-    bias = torch.randn(B, 1, H, N_res, N_res, device=device, dtype=dtype) * 0.1
+    bias = torch.randn(B, 1, H, N_res, N_res, device=device, dtype=dtype)
     mask = torch.ones(B, N_seq, 1, 1, N_res, device=device, dtype=torch.bool)
 
     out = triangle_attention(q, k, v, bias, mask=mask, scale=D**-0.5)
@@ -52,7 +52,7 @@ def test_tri_attn_batchless_call_matches_explicit_batch():
     q = torch.randn(N_seq, H, N_res, D, device=device, dtype=dtype)
     k = torch.randn_like(q)
     v = torch.randn_like(q)
-    bias = torch.randn(1, H, N_res, N_res, device=device, dtype=dtype) * 0.1
+    bias = torch.randn(1, H, N_res, N_res, device=device, dtype=dtype)
     mask = torch.rand(N_seq, 1, 1, N_res, device=device) < 0.75
     mask[..., 0] = True  # a fully masked row leaves softmax undefined
 

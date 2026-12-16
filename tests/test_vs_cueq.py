@@ -42,7 +42,7 @@ def _make_inputs(B, N_seq, N_res, H, D, dtype, seed=0):
     q = torch.randn(B, N_seq, N_res, H, D, device=DEVICE, dtype=dtype)
     k = torch.randn_like(q)
     v = torch.randn_like(q)
-    bias = torch.randn(B, 1, H, N_res, N_res, device=DEVICE, dtype=dtype) * 0.1
+    bias = torch.randn(B, 1, H, N_res, N_res, device=DEVICE, dtype=dtype)
     mask = torch.ones(B, N_seq, 1, 1, N_res, device=DEVICE, dtype=torch.bool)
     # mask out a few trailing positions so the boolean path actually does work
     mask[..., -3:] = False
