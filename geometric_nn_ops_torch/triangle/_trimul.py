@@ -3,17 +3,13 @@
 
 """Triangle Multiplicative Update operation.
 
-Two backends with identical math:
+Two backends compute the same update:
   * Triton fast path (forward-only) using the fused kernels in ``_kernels.trimul``.
   * Pure-torch fallback that is fully autograd-differentiable.
 
 Dispatch picks the torch path when a backward could run (grad is enabled and
 some input requires it), the tensor is not on CUDA, its dtype has no kernel, or
-Triton is unavailable; otherwise the Triton path runs. The torch path doubles as
-the numerical correctness oracle.
-
-``p_in_weight`` / ``g_in_weight`` are the concatenated ``[a; b]`` projections
-(shape ``[2 * C_hidden, C_z]``), matching cuequivariance / Boltz fusion.
+Triton is unavailable; otherwise the Triton path runs.
 """
 
 import torch
@@ -58,18 +54,34 @@ def triangle_multiplicative_update(
     g_out_bias: torch.Tensor | None = None,
     eps: float = 1e-5,
 ) -> torch.Tensor:
-    """Triangle multiplicative update over a pair representation.
+    """Triangle multiplicative update, outgoing or incoming edges.
 
     Args:
-        x: ``[*, N, N, C_z]`` pair representation.
+        x: pair representation, ``[*, N, N, C_z]``.
         direction: ``"outgoing"`` or ``"incoming"``.
-        mask: optional boolean ``[*, N, N]`` pair mask (``True`` = keep).
-        *_weight / *_bias: layernorm/projection/gate parameters. ``p_in_weight`` and
-            ``g_in_weight`` are concatenated ``[a; b]`` (``[2 * C_hidden, C_z]``).
-        eps: layernorm epsilon.
+        mask: optional boolean pair mask, broadcastable to ``[*, N, N]``,
+            ``True`` = keep. It zeroes the projected ``a`` and ``b`` at masked
+            pairs, so they drop out of the sum over ``k``. The update is still
+            computed at masked pairs.
+        norm_in_weight, norm_in_bias: input LayerNorm affine parameters,
+            ``[C_z]``.
+        p_in_weight, p_in_bias: the projections to ``a`` and ``b``, stacked
+            along the output dim, ``a`` first (the cuequivariance / Boltz
+            layout): weight ``[2 * C_hidden, C_z]``, bias ``[2 * C_hidden]``.
+        g_in_weight, g_in_bias: the gates on ``a`` and ``b``, stacked the same
+            way.
+        norm_out_weight, norm_out_bias: affine parameters of the LayerNorm on
+            the triangle sum, before the output projection, ``[C_hidden]``.
+        p_out_weight, p_out_bias: output projection, weight
+            ``[C_z, C_hidden]``, bias ``[C_z]``.
+        g_out_weight, g_out_bias: output gate, weight ``[C_z, C_z]``, bias
+            ``[C_z]``.
+        eps: LayerNorm epsilon.
+
+    Any bias or LayerNorm parameter may be ``None``.
 
     Returns:
-        ``[*, N, N, C_z]`` updated pair representation.
+        The update, ``[*, N, N, C_z]``, not added to ``x``.
 
     fp32 matmuls follow ``torch.backends.cuda.matmul.fp32_precision``.
     """
