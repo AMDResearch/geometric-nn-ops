@@ -39,17 +39,17 @@ def make_op_tensors(
 
     One flat dict keyed by the op's argument names. ``m`` is the diffusion
     multiplicity, across which the pair rep ``z`` is shared.
+
+    Activations are ``randn`` and projections ``randn / sqrt(fan_in)``. The
+    LayerNorm weight is ``1 + 0.3 * randn``, approximating the distribution of
+    trained OF3 weights but rescaled slightly to unit mean for simplicity.
     """
     d = h * dh
     g = generator(device, seed)
 
-    def rn(*shape, scale=1.0):
-        t = torch.randn(*shape, device=device, dtype=dtype, generator=g) * scale
-        return t.requires_grad_(requires_grad)
-
-    def const(fill, n):
-        t = torch.full((n,), fill, device=device, dtype=dtype)
-        return t.requires_grad_(requires_grad)
+    def rn(*shape, scale=1.0, offset=0.0):
+        t = torch.randn(*shape, device=device, dtype=dtype, generator=g)
+        return (t * scale + offset).requires_grad_(requires_grad)
 
     return {
         "s": rn(b * m, u, d),
@@ -58,7 +58,7 @@ def make_op_tensors(
         "v": rn(b * m, h, v, dh),
         "z": rn(b, u, v, zc),
         "proj_z_weight": rn(h, zc, scale=zc**-0.5),
-        "ln_z_weight": const(1.0, zc),
+        "ln_z_weight": rn(zc, scale=0.3, offset=1.0),
         "proj_g_weight": rn(d, d, scale=d**-0.5),
         "proj_o_weight": rn(d, d, scale=d**-0.5),
     }
@@ -67,11 +67,14 @@ def make_op_tensors(
 def make_projection_biases(
     h: int, dh: int, device, dtype, *, seed: int = 0, requires_grad: bool = False
 ) -> dict:
-    """Build optional gate and output projection biases."""
+    """Build optional gate and output projection biases.
+
+    They are ``0.2 * randn``, about the scale of trained OF3 LayerNorm biases.
+    """
     g = generator(device, seed)
 
     def rn(*shape):
-        t = torch.randn(*shape, device=device, dtype=dtype, generator=g) * 0.1
+        t = torch.randn(*shape, device=device, dtype=dtype, generator=g) * 0.2
         return t.requires_grad_(requires_grad)
 
     return {"proj_g_bias": rn(h * dh), "proj_o_bias": rn(h * dh)}
