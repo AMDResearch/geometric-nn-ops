@@ -47,6 +47,10 @@ def make_inputs(
     ``batch`` is a single leading dim or a tuple of them; ``()`` gives an
     unbatched input. A given seed draws the same values at any batch shape of
     the same size, so two ranks can be compared elementwise.
+
+    All are ``randn``. ``q.k`` then has unit variance after typical sqrt(D)
+    scaling, so they move the logits about equally to the randn bias, as is the
+    case in real OF3 runs.
     """
     leading = (batch,) if isinstance(batch, int) else tuple(batch)
     g = generator(device, seed)
@@ -61,7 +65,7 @@ def make_inputs(
         "v": rn(*leading, n_seq, n_res, h, d),
     }
     if with_bias:
-        tensors["bias"] = rn(*leading, 1, h, n_res, n_res, scale=0.1)
+        tensors["bias"] = rn(*leading, 1, h, n_res, n_res)
     return tensors
 
 
@@ -328,10 +332,9 @@ class TriangleAttentionLayer(torch.nn.Module):
             w = randn(out_features, in_features) * in_features**-0.5
             return torch.nn.Parameter(w)
 
-        # Close to the default ones and zeros, but with noise, so checks aren't
-        # degenerate.
-        self.norm_weight = torch.nn.Parameter(1 + 0.1 * randn(c_z))
-        self.norm_bias = torch.nn.Parameter(0.1 * randn(c_z))
+        # About the distribution of trained OF3 LayerNorm parameters
+        self.norm_weight = torch.nn.Parameter(1 + 0.3 * randn(c_z))
+        self.norm_bias = torch.nn.Parameter(0.2 * randn(c_z))
         self.bias_weight = projection(heads, c_z)
         self.q_weight = projection(hidden, c_z)
         self.k_weight = projection(hidden, c_z)

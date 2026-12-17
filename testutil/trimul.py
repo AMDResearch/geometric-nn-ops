@@ -39,28 +39,30 @@ def make_weights(
     do not. ``c_z == c_hidden`` is the square case; the projections are sized
     for the concatenated ``[a; b]`` layout. Use :func:`make_projection_biases`
     to get projection biases.
+
+    LayerNorm weights are ``1 + 0.3 * randn`` and biases ``0.2 * randn``, about
+    the distribution of trained OF3 parameters (weights rescaled slightly for
+    unit mean). Projections are ``randn / sqrt(fan_in)``, which keeps
+    activations at unit scale.
     """
     g = generator(device, seed)
 
-    def rn(*shape, scale=1.0):
-        t = torch.randn(*shape, device=device, dtype=dtype, generator=g) * scale
-        return t.requires_grad_(requires_grad)
+    def rn(*shape, scale=1.0, offset=0.0):
+        t = torch.randn(*shape, device=device, dtype=dtype, generator=g)
+        return (t * scale + offset).requires_grad_(requires_grad)
 
-    def ones(n):
-        return torch.ones(n, device=device, dtype=dtype).requires_grad_(requires_grad)
-
-    def zeros(n):
-        return torch.zeros(n, device=device, dtype=dtype).requires_grad_(requires_grad)
+    def projection(fan_out, fan_in):
+        return rn(fan_out, fan_in, scale=fan_in**-0.5)
 
     return {
-        "norm_in_weight": ones(c_z),
-        "norm_in_bias": zeros(c_z),
-        "p_in_weight": rn(2 * c_hidden, c_z, scale=0.05),
-        "g_in_weight": rn(2 * c_hidden, c_z, scale=0.05),
-        "norm_out_weight": ones(c_hidden),
-        "norm_out_bias": zeros(c_hidden),
-        "p_out_weight": rn(c_z, c_hidden, scale=0.05),
-        "g_out_weight": rn(c_z, c_z, scale=0.05),
+        "norm_in_weight": rn(c_z, scale=0.3, offset=1.0),
+        "norm_in_bias": rn(c_z, scale=0.2),
+        "p_in_weight": projection(2 * c_hidden, c_z),
+        "g_in_weight": projection(2 * c_hidden, c_z),
+        "norm_out_weight": rn(c_hidden, scale=0.3, offset=1.0),
+        "norm_out_bias": rn(c_hidden, scale=0.2),
+        "p_out_weight": projection(c_z, c_hidden),
+        "g_out_weight": projection(c_z, c_z),
     }
 
 
@@ -73,11 +75,15 @@ def make_projection_biases(
     seed: int = 0,
     requires_grad: bool = False,
 ) -> dict:
-    """Four random projection biases."""
+    """Four random projection biases.
+
+    They are ``0.2 * randn``, about the distribution of trained OF3 LayerNorm
+    biases.
+    """
     g = generator(device, seed)
 
     def rn(*shape):
-        t = torch.randn(*shape, device=device, dtype=dtype, generator=g) * 0.05
+        t = torch.randn(*shape, device=device, dtype=dtype, generator=g) * 0.2
         return t.requires_grad_(requires_grad)
 
     return {
@@ -102,11 +108,13 @@ def make_pair_input(
     """Pair representation ``[*batch, N, N, C_z]`` and a boolean mask.
 
     The mask is ``[*batch, N, N]`` with ``True`` = keep. ``batch`` is a single
-    leading dim or a tuple of them; ``()`` gives an unbatched input.
+    leading dim or a tuple of them; ``()`` gives an unbatched input. The pair
+    rep is ``randn``. As it goes through LayerNorm, the scale doesn't matter
+    much.
     """
     leading = (batch,) if isinstance(batch, int) else batch
     g = generator(device, seed)
-    x = torch.randn(*leading, n, n, c_z, device=device, dtype=dtype, generator=g) * 0.5
+    x = torch.randn(*leading, n, n, c_z, device=device, dtype=dtype, generator=g)
     mask = torch.rand(*leading, n, n, device=device, generator=g) < frac_keep
     return x.requires_grad_(requires_grad), mask
 

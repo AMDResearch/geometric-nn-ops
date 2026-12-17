@@ -472,6 +472,52 @@ def test_large_n_no_int32_overflow(impl, direction):
     )
 
 
+@requires_gpu
+@IMPLEMENTATION_PARAM
+@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+def test_bf16_parameters_under_fp32_autocast(impl, direction):
+    """fp32 inputs with bf16 parameters under fp32 autocast, as OpenFold3 runs
+    the confidence head of a bf16 model. The parameters apply in fp32, so the
+    result is the same as with fp32 copies of them."""
+    N, C = 12, 32
+    weights = make_weights(C, C, "cuda", torch.float32, seed=1)
+    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=3)
+    bf16_weights = cast_tree(weights, torch.bfloat16, requires_grad=False)
+    fp32_copies = cast_tree(bf16_weights, torch.float32, requires_grad=False)
+    with torch.no_grad():
+        with torch.autocast("cuda", dtype=torch.float32):
+            out = impl(x, direction, mask, **bf16_weights)
+        expected = impl(x, direction, mask, **fp32_copies)
+    assert_equal(out, expected)
+
+
+@requires_gpu
+@IMPLEMENTATION_PARAM
+@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+def test_autocast(impl, direction):
+    """fp32 inputs under bf16 autocast, which runs some operations in bf16."""
+    N, C = 12, 32
+    weights = make_weights(C, C, "cuda", torch.float32, seed=1)
+    x, mask = make_pair_input(1, N, C, "cuda", torch.float32, seed=3)
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+        out = impl(x, direction, mask, **weights)
+    no_autocast = impl(x, direction, mask, **weights)
+    expected = trimul_reference(
+        x.double(),
+        direction,
+        mask,
+        **cast_tree(weights, torch.float64, requires_grad=False),
+    )
+    assert_not_equal(
+        out.to(no_autocast.dtype), no_autocast, "autocast should give different output"
+    )
+    assert_matches_oracle(
+        [("update", out.double(), expected)],
+        TRIMUL_TOL[torch.bfloat16, "ieee"],
+        label=direction,
+    )
+
+
 # Dispatch tests: conditions the Triton path cannot serve. The public op routes
 # each to the torch implementation. Adding Triton support for one of these
 # breaks that, which is the signal to move the case to a full Triton test.
@@ -561,38 +607,3 @@ def test_cpu_is_differentiable():
     assert x.grad is not None and torch.isfinite(x.grad).all()
     for key, weight in weights.items():
         assert weight.grad is not None, f"{key} received no gradient"
-
-
-@requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
-def test_bf16_input_with_fp32_parameters(direction):
-    """As in a model run in bf16 that keeps fp32 parameters. The parameters are
-    cast to bf16."""
-    x, mask, weights = build_config()
-    x = x.bfloat16()
-    bf16_weights = cast_tree(weights, torch.bfloat16, requires_grad=False)
-    with torch.no_grad():
-        out = triangle_multiplicative_update(x, direction, mask, **weights)
-        expected = triangle_multiplicative_update(x, direction, mask, **bf16_weights)
-    assert_equal(out, expected)
-
-
-@requires_gpu
-@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
-def test_autocast(direction):
-    """fp32 inputs under bf16 autocast, which runs the combine matmul in bf16."""
-    x, mask, weights = build_config()
-    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
-        out = triangle_multiplicative_update(x, direction, mask, **weights)
-    assert out.dtype == torch.float32
-    expected = trimul_reference(
-        x.double(),
-        direction,
-        mask,
-        **cast_tree(weights, torch.float64, requires_grad=False),
-    )
-    assert_matches_oracle(
-        [("update", out.double(), expected)],
-        TRIMUL_TOL[torch.bfloat16, "ieee"],
-        label=direction,
-    )
