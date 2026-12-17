@@ -14,7 +14,7 @@ from geometric_nn_ops_torch.triangle import attention_pair_bias
 from geometric_nn_ops_torch.triangle._torch.attention_pair_bias import (
     attention_pair_bias_torch,
 )
-from testutil import assert_equal, cast_tree, masked_noise
+from testutil import assert_equal, assert_not_equal, cast_tree, masked_noise
 from testutil.attention_pair_bias import (
     assert_agrees_with_oracle,
     make_key_mask,
@@ -58,8 +58,10 @@ def test_masked_keys_are_ignored(dtype):
         unmasked_perturbed, _ = attention_pair_bias_torch(**perturbed, scale=DH**-0.5)
 
     assert_equal(out, out_perturbed)
-    assert not torch.allclose(unmasked, unmasked_perturbed), (
-        "the perturbation does not change the result even unmasked"
+    assert_not_equal(
+        unmasked,
+        unmasked_perturbed,
+        "the perturbation does not change the result even unmasked",
     )
 
 
@@ -91,8 +93,10 @@ def test_masked_logits_are_suppressed(dtype):
         unmasked_perturbed, _ = attention_pair_bias_torch(**perturbed, scale=DH**-0.5)
 
     assert_equal(out, out_perturbed)
-    assert not torch.allclose(unmasked, unmasked_perturbed), (
-        "the perturbation does not change the result even unmasked"
+    assert_not_equal(
+        unmasked,
+        unmasked_perturbed,
+        "the perturbation does not change the result even unmasked",
     )
 
 
@@ -197,8 +201,12 @@ def test_inf_argument_is_honoured():
             **tensors, mask=mask, scale=DH**-0.5, inf=1.0
         )
 
-    assert not torch.allclose(suppressed, barely, rtol=1e-2, atol=1e-2), (
-        "the inf argument had no effect on the logits"
+    assert_not_equal(
+        suppressed,
+        barely,
+        "the inf argument had no effect on the logits",
+        rtol=1e-2,
+        atol=1e-2,
     )
 
 
@@ -274,8 +282,10 @@ def test_pair_bias_is_shared_across_the_multiplicity_axis():
     out = out.reshape(B, M, *out.shape[1:])
     for copy in range(1, M):
         assert_equal(out[:, copy], out[:, 0])
-    assert not torch.equal(out[0, 0], out[1, 0]), (
-        "different batch elements share a pair bias; the broadcast is wrong"
+    assert_not_equal(
+        out[0, 0],
+        out[1, 0],
+        "different batch elements share a pair bias; the broadcast is wrong",
     )
 
 

@@ -19,7 +19,14 @@ from geometric_nn_ops_torch.triangle._kernels.triangle_attention import (
     triangle_attention_triton,
 )
 from geometric_nn_ops_torch.triangle._masking import mask_val
-from testutil import assert_equal, generator, masked_noise, oracle_tree, seeded_randn
+from testutil import (
+    assert_equal,
+    assert_not_equal,
+    generator,
+    masked_noise,
+    oracle_tree,
+    seeded_randn,
+)
 from testutil.metrics import (
     Tolerance,
     assert_matches_oracle,
@@ -165,8 +172,10 @@ def test_masked_keys_are_ignored(request, impl, dtype):
     # https://github.com/ROCm/rocm-systems/issues/12056. Do a close test first
     # and then xfail that combination before doing the exact test.
     torch.testing.assert_close(out, out_perturbed, rtol=0, atol=1e-6)
-    assert not torch.allclose(unmasked, unmasked_perturbed), (
-        "the perturbation does not change the result even unmasked"
+    assert_not_equal(
+        unmasked,
+        unmasked_perturbed,
+        "the perturbation does not change the result even unmasked",
     )
 
     if (
@@ -210,8 +219,10 @@ def test_masked_logits_are_suppressed(impl, dtype):
         unmasked_perturbed = impl(**perturbed, mask=None, scale=D**-0.5)
 
     assert_equal(out, out_perturbed)
-    assert not torch.allclose(unmasked, unmasked_perturbed), (
-        "the perturbation does not change the result even unmasked"
+    assert_not_equal(
+        unmasked,
+        unmasked_perturbed,
+        "the perturbation does not change the result even unmasked",
     )
 
 
@@ -351,7 +362,7 @@ def test_default_scale(impl):
         other = impl(**tensors, mask=None, scale=D**-0.5 * 1.75)
 
     assert_equal(default, explicit)
-    assert not torch.equal(default, other), "the scale argument had no effect"
+    assert_not_equal(default, other, "the scale argument had no effect")
 
 
 @requires_gpu
@@ -478,9 +489,7 @@ def test_tf32_changes_the_result(impl):
     for name, full, reduced in comparisons(
         out_ieee, keys, grads_ieee, out_tf32, grads_tf32
     ):
-        assert not torch.allclose(full, reduced, rtol=0, atol=0), (
-            f"{name} is bit-identical for ieee and tf32"
-        )
+        assert_not_equal(full, reduced, f"{name} is bit-identical for ieee and tf32")
 
 
 # Reference tests: these compare the Triton kernel to the pure Torch reference
@@ -621,4 +630,4 @@ def test_bias_dtype_is_kept():
         expected = triangle_attention_triton(**qkv, bias=bias, scale=D**-0.5)
         rounded = triangle_attention(**qkv, bias=bias.bfloat16(), scale=D**-0.5)
     assert_equal(out, expected)
-    assert not torch.equal(out, rounded)
+    assert_not_equal(out, rounded)
