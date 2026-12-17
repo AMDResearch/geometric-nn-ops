@@ -9,12 +9,9 @@ depend only on ``torch`` + ``triton``. Forward-only (no autograd).
 
 import torch
 
-from geometric_nn_ops_torch.triangle._masking import check_bool_mask
-
-# For now we reuse this from the pure torch implementation.
-from geometric_nn_ops_torch.triangle._torch.trimul import (
-    _combine_projections,
-    is_outgoing,
+from geometric_nn_ops_torch.triangle._trimul_stages import (
+    TrimulStages,
+    compute_update,
 )
 
 try:
@@ -256,6 +253,8 @@ def triton_layernorm(
 
     x_2d = x.reshape(M, N).contiguous()
     output_2d = torch.empty_like(x_2d)
+    # The kernel indexes the parameters as contiguous.
+    weight, bias = weight.contiguous(), bias.contiguous()
 
     BLOCK_SIZE = min(1024, triton.next_power_of_2(N))
     ROWS_PER_PROGRAM = 8
@@ -307,7 +306,8 @@ def triton_linear_fused(
     """
     weight = weight.to(x.dtype)
     if bias is not None:
-        bias = bias.to(x.dtype)
+        # The kernel indexes the bias as contiguous.
+        bias = bias.to(x.dtype).contiguous()
     input_shape = x.shape
     K = input_shape[-1]
     M = x.numel() // K
@@ -410,51 +410,61 @@ def triton_linear_fused(
     return output_2d.reshape(output_shape)
 
 
-def trimul_triton(
-    x,
-    direction="outgoing",
-    mask=None,
-    *,
-    eps=1e-5,
-    norm_in_weight=None,
-    norm_in_bias=None,
-    p_in_weight=None,
-    p_in_bias=None,
-    g_in_weight=None,
-    g_in_bias=None,
-    norm_out_weight=None,
-    norm_out_bias=None,
-    p_out_weight=None,
-    p_out_bias=None,
-    g_out_weight=None,
-    g_out_bias=None,
-):
+def _rows(t: torch.Tensor | None, rows: slice) -> torch.Tensor | None:
+    return None if t is None else t[rows]
+
+
+def _dot_precision(t: torch.Tensor) -> str:
+    return current_dot_precision(fp32_operands=t.dtype == torch.float32)
+
+
+class TritonStages(TrimulStages):
+    """The update's stages in fused Triton kernels. Forward only."""
+
+    def normalize(self, x):
+        return triton_layernorm(x, self.norm_in_weight, self.norm_in_bias, self.eps)
+
+    def project(self, z_n, mask, channels):
+        if mask is not None:
+            # The kernels index one entry per pair row, so we need to make the
+            # broadcast explicit.
+            mask = mask.expand(*z_n.shape[:-1], 1)
+        g = triton_linear_fused(
+            z_n,
+            self.g_in_weight[channels],
+            _dot_precision(z_n),
+            bias=_rows(self.g_in_bias, channels),
+            apply_sigmoid=True,
+        )
+        return triton_linear_fused(
+            z_n,
+            self.p_in_weight[channels],
+            _dot_precision(z_n),
+            bias=_rows(self.p_in_bias, channels),
+            other=g,
+            mask=mask,
+        )
+
+    def output(self, o, z_n, add=None):
+        o = triton_layernorm(o, self.norm_out_weight, self.norm_out_bias, self.eps)
+        o = triton_linear_fused(
+            o, self.p_out_weight, _dot_precision(o), bias=self.p_out_bias
+        )
+        return triton_linear_fused(
+            z_n,
+            self.g_out_weight,
+            _dot_precision(z_n),
+            bias=self.g_out_bias,
+            other=o,
+            add_tensor=add,
+            apply_sigmoid=True,
+        )
+
+
+def trimul_triton(x, direction="outgoing", mask=None, *, residual=None, **params):
     """Triangle multiplicative update using fused Triton kernels. Forward only.
 
-    Takes the same arguments as ``trimul_torch``; see it for the layouts.
+    Takes the same arguments as ``trimul_torch``; see it for the layouts. A
+    ``residual`` is added to the update inside the output kernel.
     """
-    outgoing = is_outgoing(direction)
-    check_bool_mask(mask)
-    c_hidden = p_in_weight.shape[0] // 2
-    m = None
-    if mask is not None:
-        # The kernels index one entry per pair row, so we need to make the
-        # broadcast explicit.
-        m = mask.unsqueeze(-1).expand(*x.shape[:-1], 1)
-    dot_precision = current_dot_precision(fp32_operands=x.dtype == torch.float32)
-    z = triton_layernorm(x, norm_in_weight, norm_in_bias, eps)
-    pg = triton_linear_fused(
-        z, g_in_weight, dot_precision, bias=g_in_bias, apply_sigmoid=True
-    )
-    p = triton_linear_fused(
-        z, p_in_weight, dot_precision, bias=p_in_bias, other=pg, mask=m
-    )
-    a = p[..., :c_hidden]
-    b = p[..., c_hidden:]
-    o = _combine_projections(a, b, outgoing)
-    o = triton_layernorm(o, norm_out_weight, norm_out_bias, eps)
-    o = triton_linear_fused(o, p_out_weight, dot_precision, bias=p_out_bias)
-    g = triton_linear_fused(
-        z, g_out_weight, dot_precision, bias=g_out_bias, apply_sigmoid=True
-    )
-    return o * g
+    return compute_update(TritonStages(**params), x, direction, mask, residual)

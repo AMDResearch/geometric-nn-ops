@@ -80,6 +80,8 @@ def xfail_if_emulated_gfx90a_fp16(
         )
 
 
+DIRECTIONS_PARAM = pytest.mark.parametrize("direction", ["outgoing", "incoming"])
+
 DTYPES_PARAM = pytest.mark.parametrize(
     "dtype",
     [torch.float32, torch.bfloat16, torch.float16],
