@@ -22,7 +22,7 @@ triton = pytest.importorskip("triton")
 from geometric_nn_ops_torch.triangle import _trimul, triangle_multiplicative_update
 from geometric_nn_ops_torch.triangle._kernels.trimul import trimul_triton
 from geometric_nn_ops_torch.triangle._torch.trimul import trimul_torch
-from testutil import cast_tree
+from testutil import assert_equal, assert_not_equal, cast_tree
 from testutil.metrics import (
     TRIMUL_TOL,
     Tolerance,
@@ -112,7 +112,7 @@ def test_each_projection_bias_contributes(impl, which, direction):
             x, direction, mask, **{**weights, which: torch.zeros_like(weights[which])}
         )
 
-    assert not torch.allclose(out, zeroed, atol=1e-5), f"{which} has no effect"
+    assert_not_equal(out, zeroed, f"{which} has no effect", atol=1e-5)
 
 
 @requires_gpu
@@ -128,8 +128,12 @@ def test_direction_changes_the_result(impl):
         outgoing = impl(x, "outgoing", mask, **weights)
         incoming = impl(x, "incoming", mask, **weights)
 
-    assert not torch.allclose(outgoing, incoming, rtol=1e-2, atol=1e-2), (
-        "the two directions should give different answers on an asymmetric input"
+    assert_not_equal(
+        outgoing,
+        incoming,
+        "the two directions should give different answers on an asymmetric input",
+        rtol=1e-2,
+        atol=1e-2,
     )
 
 
@@ -201,7 +205,7 @@ def test_broadcast_mask(impl, direction):
         expected = impl(x, direction, broadcast.expand(x.shape[:-1]), **weights)
 
     assert out.shape == x.shape
-    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+    assert_equal(out, expected)
 
 
 # We don't test the torch implementation here because it's torch's own behavior,
@@ -222,8 +226,8 @@ def test_tf32_changes_the_result():
             with torch_matmul_precision(precision), torch.no_grad():
                 outputs[precision] = trimul_triton(x, "outgoing", mask, **weights)
 
-    assert not torch.allclose(outputs["ieee"], outputs["tf32"], rtol=0, atol=0), (
-        "bit-identical output for ieee and tf32"
+    assert_not_equal(
+        outputs["ieee"], outputs["tf32"], "bit-identical output for ieee and tf32"
     )
 
 
@@ -570,7 +574,7 @@ def test_bf16_input_with_fp32_parameters(direction):
     with torch.no_grad():
         out = triangle_multiplicative_update(x, direction, mask, **weights)
         expected = triangle_multiplicative_update(x, direction, mask, **bf16_weights)
-    assert torch.equal(out, expected)
+    assert_equal(out, expected)
 
 
 @requires_gpu
