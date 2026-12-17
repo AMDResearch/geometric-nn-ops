@@ -7,6 +7,7 @@ Not part of the distributed package. Import as ``testutil.<op>``; the repo root
 must be on ``sys.path``.
 """
 
+import functools
 import os
 
 import torch
@@ -71,3 +72,6 @@ def oracle_tree(tensors: dict, *, requires_grad: bool = True) -> dict:
     return cast_tree(
         tensors, torch.float64, requires_grad=requires_grad, device=ORACLE_DEVICE
     )
+
+
+assert_equal = functools.partial(torch.testing.assert_close, rtol=0, atol=0)

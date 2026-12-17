@@ -22,7 +22,7 @@ triton = pytest.importorskip("triton")
 from geometric_nn_ops_torch.triangle import _trimul, triangle_multiplicative_update
 from geometric_nn_ops_torch.triangle._kernels.trimul import trimul_triton
 from geometric_nn_ops_torch.triangle._torch.trimul import trimul_torch
-from testutil import cast_tree
+from testutil import assert_equal, cast_tree
 from testutil.metrics import (
     TRIMUL_TOL,
     Tolerance,
@@ -201,7 +201,7 @@ def test_broadcast_mask(impl, direction):
         expected = impl(x, direction, broadcast.expand(x.shape[:-1]), **weights)
 
     assert out.shape == x.shape
-    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+    assert_equal(out, expected)
 
 
 # We don't test the torch implementation here because it's torch's own behavior,
@@ -570,7 +570,7 @@ def test_bf16_input_with_fp32_parameters(direction):
     with torch.no_grad():
         out = triangle_multiplicative_update(x, direction, mask, **weights)
         expected = triangle_multiplicative_update(x, direction, mask, **bf16_weights)
-    assert torch.equal(out, expected)
+    assert_equal(out, expected)
 
 
 @requires_gpu

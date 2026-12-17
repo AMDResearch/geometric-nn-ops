@@ -19,7 +19,7 @@ from geometric_nn_ops_torch.triangle._kernels.triangle_attention import (
     triangle_attention_triton,
 )
 from geometric_nn_ops_torch.triangle._masking import mask_val
-from testutil import generator, masked_noise, oracle_tree, seeded_randn
+from testutil import assert_equal, generator, masked_noise, oracle_tree, seeded_randn
 from testutil.metrics import (
     Tolerance,
     assert_matches_oracle,
@@ -99,7 +99,7 @@ def test_one_unmasked_key_returns_that_key(impl, dtype, kept_key):
         out = impl(**tensors, mask=mask, scale=D**-0.5)
 
     expected = tensors["v"][:, :, kept_key : kept_key + 1, :, :].expand_as(out)
-    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+    assert_equal(out, expected)
 
 
 @requires_gpu
@@ -136,7 +136,7 @@ def test_mask_none(impl):
         out = impl(**tensors, mask=None, scale=D**-0.5)
         expected = impl(**tensors, mask=all_keep, scale=D**-0.5)
 
-    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+    assert_equal(out, expected)
 
 
 @requires_gpu
@@ -181,7 +181,7 @@ def test_masked_keys_are_ignored(request, impl, dtype):
             )
         )
 
-    torch.testing.assert_close(out, out_perturbed, rtol=0, atol=0)
+    assert_equal(out, out_perturbed)
 
 
 @requires_gpu
@@ -209,7 +209,7 @@ def test_masked_logits_are_suppressed(impl, dtype):
         unmasked = impl(**tensors, mask=None, scale=D**-0.5)
         unmasked_perturbed = impl(**perturbed, mask=None, scale=D**-0.5)
 
-    torch.testing.assert_close(out, out_perturbed, rtol=0, atol=0)
+    assert_equal(out, out_perturbed)
     assert not torch.allclose(unmasked, unmasked_perturbed), (
         "the perturbation does not change the result even unmasked"
     )
@@ -228,7 +228,7 @@ def test_no_bias(impl):
         out = impl(**without, mask=None, scale=D**-0.5)
         expected = impl(**zeroed, mask=None, scale=D**-0.5)
 
-    torch.testing.assert_close(out, expected, rtol=0, atol=0)
+    assert_equal(out, expected)
 
 
 @requires_gpu
@@ -350,7 +350,7 @@ def test_default_scale(impl):
         explicit = impl(**tensors, mask=None, scale=D**-0.5)
         other = impl(**tensors, mask=None, scale=D**-0.5 * 1.75)
 
-    torch.testing.assert_close(default, explicit, rtol=0, atol=0)
+    assert_equal(default, explicit)
     assert not torch.equal(default, other), "the scale argument had no effect"
 
 
@@ -368,7 +368,7 @@ def test_4d_input():
         out_5d = triangle_attention(**batched, mask=mask, scale=D**-0.5)
 
     assert out_4d.shape == unbatched["q"].shape
-    torch.testing.assert_close(out_4d, out_5d[0], rtol=0, atol=0)
+    assert_equal(out_4d, out_5d[0])
 
 
 @requires_gpu
@@ -383,7 +383,7 @@ def test_four_dimensional_bias():
         out_4d = triangle_attention(**without_seq, mask=None, scale=D**-0.5)
         out_5d = triangle_attention(**tensors, mask=None, scale=D**-0.5)
 
-    torch.testing.assert_close(out_4d, out_5d, rtol=0, atol=0)
+    assert_equal(out_4d, out_5d)
 
 
 @requires_gpu
@@ -407,7 +407,7 @@ def test_lower_rank_mask(rank):
         out_lower = triangle_attention(**tensors, mask=lower, scale=D**-0.5)
         out_explicit = triangle_attention(**tensors, mask=explicit, scale=D**-0.5)
 
-    torch.testing.assert_close(out_lower, out_explicit, rtol=0, atol=0)
+    assert_equal(out_lower, out_explicit)
 
 
 @requires_gpu
@@ -422,7 +422,7 @@ def test_6d_input():
         out_5d = triangle_attention(**flat, mask=None, scale=D**-0.5)
 
     assert out_6d.shape == nested["q"].shape
-    torch.testing.assert_close(out_6d.reshape_as(out_5d), out_5d, rtol=0, atol=0)
+    assert_equal(out_6d.reshape_as(out_5d), out_5d)
 
 
 @requires_gpu
@@ -439,7 +439,7 @@ def test_dynamic_entry_point():
         )
         dynamic = triangle_attention(**tensors, mask=mask, scale=D**-0.5, dynamic=True)
 
-    torch.testing.assert_close(specialized, dynamic, rtol=0, atol=0)
+    assert_equal(specialized, dynamic)
 
 
 # We don't test the reference here because it's torch's own behavior, and
@@ -620,5 +620,5 @@ def test_bias_dtype_is_kept():
         out = triangle_attention(**qkv, bias=bias, scale=D**-0.5)
         expected = triangle_attention_triton(**qkv, bias=bias, scale=D**-0.5)
         rounded = triangle_attention(**qkv, bias=bias.bfloat16(), scale=D**-0.5)
-    assert torch.equal(out, expected)
+    assert_equal(out, expected)
     assert not torch.equal(out, rounded)

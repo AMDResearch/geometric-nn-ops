@@ -14,7 +14,7 @@ from geometric_nn_ops_torch.triangle import attention_pair_bias
 from geometric_nn_ops_torch.triangle._torch.attention_pair_bias import (
     attention_pair_bias_torch,
 )
-from testutil import cast_tree, masked_noise
+from testutil import assert_equal, cast_tree, masked_noise
 from testutil.attention_pair_bias import (
     assert_agrees_with_oracle,
     make_key_mask,
@@ -57,7 +57,7 @@ def test_masked_keys_are_ignored(dtype):
         unmasked, _ = attention_pair_bias_torch(**tensors, scale=DH**-0.5)
         unmasked_perturbed, _ = attention_pair_bias_torch(**perturbed, scale=DH**-0.5)
 
-    torch.testing.assert_close(out, out_perturbed, rtol=0, atol=0)
+    assert_equal(out, out_perturbed)
     assert not torch.allclose(unmasked, unmasked_perturbed), (
         "the perturbation does not change the result even unmasked"
     )
@@ -90,7 +90,7 @@ def test_masked_logits_are_suppressed(dtype):
         unmasked, _ = attention_pair_bias_torch(**tensors, scale=DH**-0.5)
         unmasked_perturbed, _ = attention_pair_bias_torch(**perturbed, scale=DH**-0.5)
 
-    torch.testing.assert_close(out, out_perturbed, rtol=0, atol=0)
+    assert_equal(out, out_perturbed)
     assert not torch.allclose(unmasked, unmasked_perturbed), (
         "the perturbation does not change the result even unmasked"
     )
@@ -129,7 +129,7 @@ def test_cached_pair_bias(dtype, multiplicity):
         )
 
     assert projected.shape == (B, H, U, V)
-    torch.testing.assert_close(full, cached, rtol=0, atol=0)
+    assert_equal(full, cached)
 
 
 @requires_gpu
@@ -154,7 +154,7 @@ def test_returned_pair_bias_is_not_masked(dtype):
             **tensors, scale=DH**-0.5, return_z_proj=True
         )
 
-    torch.testing.assert_close(masked, unmasked, rtol=0, atol=0)
+    assert_equal(masked, unmasked)
     assert torch.isfinite(masked).all()
 
 
@@ -252,7 +252,7 @@ def test_mask_layouts_agree():
             **tensors, mask=per_copy, scale=DH**-0.5
         )
 
-    torch.testing.assert_close(from_batch, from_copy, rtol=0, atol=0)
+    assert_equal(from_batch, from_copy)
 
 
 @requires_gpu
@@ -273,7 +273,7 @@ def test_pair_bias_is_shared_across_the_multiplicity_axis():
 
     out = out.reshape(B, M, *out.shape[1:])
     for copy in range(1, M):
-        torch.testing.assert_close(out[:, copy], out[:, 0], rtol=0, atol=0)
+        assert_equal(out[:, copy], out[:, 0])
     assert not torch.equal(out[0, 0], out[1, 0]), (
         "different batch elements share a pair bias; the broadcast is wrong"
     )
