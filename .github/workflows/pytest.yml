@@ -156,6 +156,15 @@ jobs:
           --config "$ROCJITSU_DIR/share/rocjitsu/configs/${{ matrix.config }}" --
           python -c 'import torch; p = torch.cuda.get_device_properties(0); print(f"{torch.version.hip=}, {p.name=}, {p.gcnArchName=}")'
 
+      # https://github.com/triton-lang/triton/issues/13308. On gfx1250 Triton
+      # lowers masked loads to global_load_async_to_lds and masks lanes off only
+      # through their LDS address, so masked-off lanes still read global memory
+      # and fault when that lands on an unmapped page. Set only here rather than
+      # in the matrix as Triton reads an empty value as false, not as unset.
+      - name: Disable Triton's async copy on gfx1250
+        if: matrix.gfx == 'gfx1250'
+        run: echo "TRITON_HIP_USE_ASYNC_COPY=0" >> "$GITHUB_ENV"
+
       # --bit-exact uses rocjitsu's hardware-calibrated arithmetic where it has
       # it and its default approximate arithmetic elsewhere.
       - name: Run emulated GPU tests
