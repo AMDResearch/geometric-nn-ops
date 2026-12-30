@@ -563,3 +563,88 @@ def test_layout_aware_welford(channels, offset):
         actual = welford_norm(x, weight, bias, 1e-5, channel_major=channel_major)
         torch.testing.assert_close(actual, expected, atol=2e-5, rtol=2e-5)
         assert actual.stride() == ((1, 19) if channel_major else (channels, 1))
+
+
+# ---------------------------------------------------------------------------
+# LayoutAwareTriangleMultiplicativeUpdate op-level correctness tests
+# ---------------------------------------------------------------------------
+
+from geometric_nn_ops_torch.triangle._kernels.trimul import (
+    LayoutAwareTriangleMultiplicativeUpdate,
+)
+
+
+def _make_layout_aware_impl(weights):
+    """Return a trimul_torch-compatible callable backed by LayoutAwareTriangleMultiplicativeUpdate."""
+    module = LayoutAwareTriangleMultiplicativeUpdate(**weights)
+
+    def impl(x, direction, mask, **_weights):
+        with torch.inference_mode():
+            return module(x.detach(), direction=direction, mask=mask)
+
+    return impl
+
+
+@requires_gpu
+@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float16, torch.bfloat16])
+@pytest.mark.parametrize(("n", "c"), [(32, 128), (256, 128), (512, 384), (768, 128), (768, 384)])
+def test_layout_aware_accuracy(direction, dtype, n, c):
+    """LayoutAwareTriangleMultiplicativeUpdate matches the fp64 oracle across shapes and dtypes."""
+    weights = make_weights(c, c, "cuda", dtype, seed=3)
+    x, mask = make_pair_input(1, n, c, "cuda", dtype, seed=4)
+    assert_forward_agrees_with_the_oracle(
+        x, mask, weights, direction,
+        impl=_make_layout_aware_impl(weights),
+        tol=Tolerance(1.0 - 1e-3, 3e-2),
+        label=f"layout_aware/{dtype}/{n}/{c}/{direction}",
+    )
+
+
+@requires_gpu
+@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+def test_layout_aware_out_alias(direction):
+    """out= can alias x exactly; result is written there."""
+    n, c = 32, 128
+    dtype = torch.bfloat16
+    weights = make_weights(c, c, "cuda", dtype, seed=7)
+    x, mask = make_pair_input(1, n, c, "cuda", dtype, seed=8)
+    module = LayoutAwareTriangleMultiplicativeUpdate(**weights)
+    out_buf = x.clone()
+    with torch.inference_mode():
+        ret = module(out_buf, direction=direction, mask=mask, out=out_buf)
+        expected = module(x.detach(), direction=direction, mask=mask)
+    assert ret.data_ptr() == out_buf.data_ptr()
+    torch.testing.assert_close(out_buf, expected, rtol=0, atol=0)
+
+
+@requires_gpu
+@pytest.mark.parametrize("direction", DIRECTIONS_PARAM)
+def test_layout_aware_add(direction):
+    """add=True accumulates the update into out rather than overwriting."""
+    n, c = 32, 128
+    dtype = torch.bfloat16
+    weights = make_weights(c, c, "cuda", dtype, seed=9)
+    x, mask = make_pair_input(1, n, c, "cuda", dtype, seed=10)
+    module = LayoutAwareTriangleMultiplicativeUpdate(**weights)
+    base = torch.randn_like(x)
+    with torch.inference_mode():
+        update = module(x.detach(), direction=direction, mask=mask)
+        out = base.clone()
+        module(x.detach(), direction=direction, mask=mask, out=out, add=True)
+    torch.testing.assert_close(out, base + update, rtol=0, atol=0)
+
+
+@requires_gpu
+def test_layout_aware_fp32_large_n():
+    """fp32 at N=768 (N²=589824 > 2¹⁹): guards against column-major mm correctness regressions."""
+    n, c = 768, 128
+    dtype = torch.float32
+    weights = make_weights(c, c, "cuda", dtype, seed=11)
+    x, mask = make_pair_input(1, n, c, "cuda", dtype, seed=12)
+    assert_forward_agrees_with_the_oracle(
+        x, mask, weights, "outgoing",
+        impl=_make_layout_aware_impl(weights),
+        tol=Tolerance(1.0 - 1e-3, 3e-2),
+        label="layout_aware/fp32/N768",
+    )
